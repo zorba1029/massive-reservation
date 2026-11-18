@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE user_round_quota SET reserved_count = reserved_count - 1 WHERE round_id = ? AND user_id = ? AND reserved_count > 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "375b66f4153822d9096ae5f8a273eeced9278fa7f980e784e5db07a7ce5f152e"
+}

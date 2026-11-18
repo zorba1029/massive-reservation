@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO reservation_events (complex_id, round_id, class_id, user_id, event_id, kind, idem_key) VALUES (?, ?, ?, ?, ?, 'CANCELLED', ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "d5cffaf992e81291bb6c8ffd9d16fa81fd51de2a5310945cbddad35afa146436"
+}

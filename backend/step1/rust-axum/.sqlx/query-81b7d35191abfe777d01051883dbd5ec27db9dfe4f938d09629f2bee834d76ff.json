@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE reservations SET status = 'CANCELLED', last_event_id = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "81b7d35191abfe777d01051883dbd5ec27db9dfe4f938d09629f2bee834d76ff"
+}

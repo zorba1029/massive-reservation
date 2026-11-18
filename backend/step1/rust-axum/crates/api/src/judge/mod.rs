@@ -3,6 +3,7 @@
 //! 잠금 순서는 모든 트랜잭션에서 같다:
 //! `classes` → `reservations` → `user_round_quota` → `user_slots` → `reservation_events`.
 
+mod cancel;
 pub mod db_error;
 mod reserve;
 
@@ -46,6 +47,22 @@ pub enum ReserveResult {
     Rejected(Outcome),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CancelInput {
+    pub complex_id: u64,
+    pub user_id: u64,
+    pub reservation_id: u64,
+    pub idem_key: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CancelResult {
+    /// 취소됨. `replayed`는 이미 취소된 예약이거나 같은 멱등 키의 재요청인 경우다.
+    Cancelled { replayed: bool },
+    /// 업무상 거절(마감). 아무것도 바뀌지 않았다.
+    Rejected(Outcome),
+}
+
 #[derive(Debug)]
 pub enum JudgeError {
     NotFound,
@@ -86,6 +103,22 @@ impl Judge {
         let mut attempt = 0;
         loop {
             match reserve::attempt(self, input).await {
+                Ok(result) => return Ok(result),
+                Err(Stop::Fail(err)) => return Err(err),
+                Err(Stop::Retry) if attempt < self.max_retries => {
+                    attempt += 1;
+                    tokio::time::sleep(RETRY_BACKOFF * attempt).await;
+                }
+                Err(Stop::Retry) => return Err(JudgeError::Busy),
+            }
+        }
+    }
+
+    /// 예약을 취소하고 좌석을 돌려준다.
+    pub async fn cancel(&self, input: &CancelInput) -> Result<CancelResult, JudgeError> {
+        let mut attempt = 0;
+        loop {
+            match cancel::attempt(self, input).await {
                 Ok(result) => return Ok(result),
                 Err(Stop::Fail(err)) => return Err(err),
                 Err(Stop::Retry) if attempt < self.max_retries => {

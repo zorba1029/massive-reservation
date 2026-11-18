@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "DELETE FROM user_slots WHERE round_id = ? AND user_id = ? AND class_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "93f3103ee7987afe6ccc65446212d0e007ef7287e25c7e89dcdf10b99ba32c25"
+}
