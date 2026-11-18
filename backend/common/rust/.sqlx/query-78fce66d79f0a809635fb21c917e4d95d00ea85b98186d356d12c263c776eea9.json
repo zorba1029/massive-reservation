@@ -1,0 +1,44 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT e.complex_id AS `complex_id!: u64`, e.class_id AS `class_id!: u64`, e.user_id AS `user_id!: u64` FROM reservation_events e WHERE e.kind = 'CONFIRMED' AND e.id = (SELECT MAX(e2.id) FROM reservation_events e2 WHERE e2.class_id = e.class_id AND e2.user_id = e.user_id) AND NOT EXISTS (SELECT 1 FROM reservations r WHERE r.class_id = e.class_id AND r.user_id = e.user_id) ORDER BY e.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "complex_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | MULTIPLE_KEY | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "class_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | MULTIPLE_KEY | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "78fce66d79f0a809635fb21c917e4d95d00ea85b98186d356d12c263c776eea9"
+}

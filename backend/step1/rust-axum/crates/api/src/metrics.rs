@@ -5,8 +5,11 @@ use std::time::Duration;
 
 use prometheus::{HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry, TextEncoder};
 
-/// 응답 시간 구간(초). 오픈 직후의 짧은 지연부터 시간 초과에 가까운 지연까지 본다.
-const DURATION_BUCKETS: [f64; 9] = [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.3, 1.0, 3.0];
+/// 응답 시간 구간(초). 부하 테스트가 판정하는 기준(0.05, 0.2, 0.5, 1초 등)을 경계로 넣어
+/// 지표에서도 같은 기준을 구분할 수 있게 한다. 구간을 바꾸면 step 간 비교가 깨지므로 바꾸지 않는다.
+const DURATION_BUCKETS: [f64; 12] = [
+    0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0, 2.0, 3.0,
+];
 
 pub struct Metrics {
     registry: Registry,

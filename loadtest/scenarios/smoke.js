@@ -1,5 +1,6 @@
 // 부하 테스트 골격. 세 흐름(평소 트래픽, 조회, 예약)을 함께 돌린다.
 // Part A에서는 각 흐름이 자리만 잡고 가벼운 요청을 보낸다. 실제 요청은 Part B 이후에 채운다.
+import exec from 'k6/execution';
 import http from 'k6/http';
 import { Trend } from 'k6/metrics';
 import { arrivalDelayMs, loginName, serverOffsetMs, waitUntilOpen } from '../lib/arrival.js';
@@ -7,6 +8,7 @@ import { arrivalDelayMs, loginName, serverOffsetMs, waitUntilOpen } from '../lib
 const BASE_URL = __ENV.BASE_URL || 'http://api:8080';
 const USERS = Number(__ENV.USERS || 1500); // 동시 접속자
 const COMPLEXES = Number(__ENV.COMPLEXES || 1);
+const USERS_PER_COMPLEX = Number(__ENV.USERS_PER_COMPLEX || 3500); // 가상 데이터의 단지당 계정 수
 const OPEN_IN_SEC = Number(__ENV.OPEN_IN_SEC || 10); // 테스트 시작 후 오픈까지
 const BG_RPS = Number(__ENV.BG_RPS || 50); // 평소 트래픽 [가정]
 const BROWSE_INTERVAL_SEC = Number(__ENV.BROWSE_INTERVAL_SEC || 5);
@@ -83,6 +85,13 @@ function checkArrivalModel() {
 
 export function setup() {
   checkArrivalModel();
+  // 접속자를 단지에 고르게 나눴을 때 단지당 접속자가 가상 데이터의 계정 수를 넘으면, 없는 계정으로 로그인하게 된다.
+  const usersPerComplex = Math.ceil(USERS / COMPLEXES);
+  if (usersPerComplex > USERS_PER_COMPLEX) {
+    throw new Error(
+      `단지당 접속자 ${usersPerComplex}명이 단지당 계정 수 ${USERS_PER_COMPLEX}개를 넘는다. USERS, COMPLEXES, USERS_PER_COMPLEX를 확인한다`,
+    );
+  }
   const offsetMs = serverOffsetMs(BASE_URL);
   console.log(`서버와의 시계 차이: ${offsetMs.toFixed(1)}ms`);
   // 오픈 시각은 서버 시계 기준이다.
@@ -103,8 +112,10 @@ export function browse() {
 // 예약: 사용자마다 정해진 시각에 첫 요청을 보낸다. 응답이 느려져도 첫 요청의 시각은 바뀌지 않는다.
 export function reserve(data) {
   // 이 가상 사용자의 계정. Part C에서 로그인에 쓴다.
-  const complexId = ((__VU - 1) % COMPLEXES) + 1;
-  const login = loginName(complexId, Math.floor((__VU - 1) / COMPLEXES) + 1);
+  // VU 번호(__VU)는 모든 시나리오가 함께 쓰므로 계정 번호로 쓸 수 없다. 이 시나리오 안의 순번을 쓴다.
+  const index = exec.scenario.iterationInTest; // 0 .. USERS-1
+  const complexId = (index % COMPLEXES) + 1;
+  const login = loginName(complexId, Math.floor(index / COMPLEXES) + 1);
   const delayMs = arrivalDelayMs(Math.random());
   waitUntilOpen(data.openAtMs, data.offsetMs, delayMs);
   sendLag.add(Date.now() + data.offsetMs - (data.openAtMs + delayMs));

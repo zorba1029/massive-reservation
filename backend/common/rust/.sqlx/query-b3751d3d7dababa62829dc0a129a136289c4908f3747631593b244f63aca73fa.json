@@ -1,6 +1,6 @@
 {
   "db_name": "MySQL",
-  "query": "SELECT r.complex_id AS `complex_id!: u64`, r.id AS `reservation_id!: u64`, CAST(r.status AS CHAR) AS `status!: String`, COALESCE(CAST(e.kind AS CHAR), '(none)') AS `last_event!: String` FROM reservations r LEFT JOIN reservation_events e ON e.id = (SELECT MAX(e2.id) FROM reservation_events e2 WHERE e2.class_id = r.class_id AND e2.user_id = r.user_id) WHERE e.id IS NULL OR CAST(e.kind AS CHAR) <> CAST(r.status AS CHAR) ORDER BY r.id",
+  "query": "SELECT r.complex_id AS `complex_id!: u64`, r.id AS `reservation_id!: u64`, CAST(r.status AS CHAR) AS `status!: String`, COALESCE(CAST(e.kind AS CHAR), '(none)') AS `last_event!: String`, CAST(e.id IS NOT NULL AND e.event_id <> r.last_event_id AS SIGNED) AS `wrong_pointer!: i64` FROM reservations r LEFT JOIN reservation_events e ON e.id = (SELECT MAX(e2.id) FROM reservation_events e2 WHERE e2.class_id = r.class_id AND e2.user_id = r.user_id) WHERE e.id IS NULL OR CAST(e.kind AS CHAR) <> CAST(r.status AS CHAR) OR e.event_id <> r.last_event_id ORDER BY r.id",
   "describe": {
     "columns": [
       {
@@ -38,6 +38,15 @@
           "flags": "NOT_NULL",
           "max_size": 36
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "wrong_pointer!: i64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "BINARY",
+          "max_size": 21
+        }
       }
     ],
     "parameters": {
@@ -47,8 +56,9 @@
       false,
       false,
       true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "a7a572246bf89d03533127f4cdb50b23dac3318b1563b85a8400c76505281ba8"
+  "hash": "b3751d3d7dababa62829dc0a129a136289c4908f3747631593b244f63aca73fa"
 }

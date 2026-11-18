@@ -124,6 +124,17 @@ async fn all_users_can_be_found_by_login_rule(pool: MySqlPool) {
     }
 }
 
+#[sqlx::test(migrations = "../../migrations")]
+async fn reset_clears_leftover_rows_even_when_complexes_is_empty(pool: MySqlPool) {
+    // 단지는 없는데 다른 테이블에 행이 남은 상태.
+    sqlx::query("INSERT INTO user_slots (round_id, user_id, slot_id, complex_id, class_id) VALUES (1, 1, 1, 1, 1)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    seed(&pool, &config(), true).await.unwrap();
+    assert_eq!(count(&pool, "user_slots").await, 0);
+}
+
 #[test]
 fn validate_rejects_bad_config() {
     assert!(config().validate().is_ok());

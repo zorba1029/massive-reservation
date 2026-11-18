@@ -71,6 +71,13 @@ async fn metrics_exposes_request_counter(pool: MySqlPool) {
         body.contains("http_request_duration_seconds_bucket"),
         "{body}"
     );
+    // 부하 테스트가 판정하는 기준(0.2초, 0.5초 등)을 지표에서도 구분할 수 있어야 한다.
+    for edge in ["0.05", "0.2", "0.5", "1", "2"] {
+        assert!(
+            body.contains(&format!(r#"le="{edge}""#)),
+            "le={edge}: {body}"
+        );
+    }
     assert!(
         body.contains(r#"db_pool_acquire_duration_seconds_count{pool="default"} 1"#),
         "{body}"

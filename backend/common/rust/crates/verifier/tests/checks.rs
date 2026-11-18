@@ -101,6 +101,22 @@ async fn raw_reservation(
     if status != "CONFIRMED" {
         raw_event(pool, complex_id, class_id, user_id, status).await;
     }
+    point_at_last_event(pool, class_id, user_id).await;
+}
+
+/// 예약 행의 `last_event_id`를 그 (반, 사용자)의 마지막 이벤트로 맞춘다.
+async fn point_at_last_event(pool: &MySqlPool, class_id: u64, user_id: u64) {
+    sqlx::query(
+        "UPDATE reservations r SET r.last_event_id = \
+           (SELECT e.event_id FROM reservation_events e \
+            WHERE e.class_id = r.class_id AND e.user_id = r.user_id ORDER BY e.id DESC LIMIT 1) \
+         WHERE r.class_id = ? AND r.user_id = ?",
+    )
+    .bind(class_id)
+    .bind(user_id)
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 async fn raw_event(pool: &MySqlPool, complex_id: u64, class_id: u64, user_id: u64, kind: &str) {
@@ -119,7 +135,7 @@ async fn raw_event(pool: &MySqlPool, complex_id: u64, class_id: u64, user_id: u6
     .unwrap();
 }
 
-/// 일관된 확정 예약: 예약 행, 이벤트, 반의 확정 수, 사용자 예약 수를 함께 갱신한다.
+/// 일관된 확정 예약: 예약 행, 이벤트, 반의 확정 수, 사용자 예약 수, 사용자 시간 칸을 함께 갱신한다.
 async fn confirm(pool: &MySqlPool, class_id: u64, user_id: u64) {
     let (complex_id, round_id) = if class_id == Ids::X {
         (2u64, 2u64)
@@ -139,6 +155,18 @@ async fn confirm(pool: &MySqlPool, class_id: u64, user_id: u64) {
     .bind(round_id)
     .bind(user_id)
     .bind(complex_id)
+    .execute(pool)
+    .await
+    .unwrap();
+    // 겹치는 반을 일부러 확정하는 테스트가 있으므로 이미 있는 칸은 건너뛴다.
+    sqlx::query(
+        "INSERT IGNORE INTO user_slots (round_id, user_id, slot_id, complex_id, class_id) \
+         SELECT ?, ?, slot_id, ?, class_id FROM class_slots WHERE class_id = ?",
+    )
+    .bind(round_id)
+    .bind(user_id)
+    .bind(complex_id)
+    .bind(class_id)
     .execute(pool)
     .await
     .unwrap();
@@ -305,6 +333,100 @@ async fn detects_event_log_mismatch(pool: MySqlPool) {
     assert_eq!(
         checks(&report),
         vec!["event_log_mismatch"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn detects_confirmed_event_without_reservation_row(pool: MySqlPool) {
+    fixture(&pool).await;
+    // 이벤트는 기록됐는데 예약 행이 없다.
+    raw_event(&pool, 1, Ids::A, Ids::U1, "CONFIRMED").await;
+    let report = run_checks(&pool, None).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["event_log_mismatch"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn detects_last_event_id_pointing_elsewhere(pool: MySqlPool) {
+    fixture(&pool).await;
+    confirm(&pool, Ids::A, Ids::U1).await;
+    exec(&pool, "UPDATE reservations SET last_event_id = UUID_TO_BIN(UUID()) WHERE class_id = 1 AND user_id = 1").await;
+    let report = run_checks(&pool, None).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["event_log_mismatch"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn detects_reservation_in_wrong_round(pool: MySqlPool) {
+    fixture(&pool).await;
+    confirm(&pool, Ids::A, Ids::U1).await;
+    // 반 A는 회차 1인데 예약 행은 회차 2로 기록됐다(상한·시간 겹침 검사를 피해 가는 경로).
+    exec(
+        &pool,
+        "UPDATE reservations SET round_id = 2 WHERE class_id = 1 AND user_id = 1",
+    )
+    .await;
+    let report = run_checks(&pool, None).await.unwrap();
+    assert_eq!(
+        count_of(&report, "broken_reference"),
+        1,
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn detects_reservation_for_missing_class_or_user(pool: MySqlPool) {
+    fixture(&pool).await;
+    exec(
+        &pool,
+        "INSERT INTO reservations (complex_id, round_id, class_id, user_id, status, last_event_id) VALUES \
+         (1, 1, 999, 1, 'CONFIRMED', UUID_TO_BIN(UUID())), (1, 1, 1, 888, 'CONFIRMED', UUID_TO_BIN(UUID()))",
+    )
+    .await;
+    let report = run_checks(&pool, None).await.unwrap();
+    assert_eq!(
+        count_of(&report, "broken_reference"),
+        2,
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn detects_user_slot_left_behind_after_cancel(pool: MySqlPool) {
+    fixture(&pool).await;
+    raw_reservation(&pool, 1, Ids::C, Ids::U1, "CANCELLED").await;
+    // 취소됐는데 시간 칸이 남아 있다. 이 사용자는 그 시간에 다른 반을 예약하지 못하게 된다.
+    exec(&pool, "INSERT INTO user_slots (round_id, user_id, slot_id, complex_id, class_id) VALUES (1, 1, 10, 1, 3)").await;
+    let report = run_checks(&pool, None).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["user_slots_mismatch"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn detects_confirmed_reservation_without_user_slots(pool: MySqlPool) {
+    fixture(&pool).await;
+    confirm(&pool, Ids::C, Ids::U1).await;
+    exec(&pool, "DELETE FROM user_slots WHERE user_id = 1").await;
+    let report = run_checks(&pool, None).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["user_slots_mismatch"],
         "{:?}",
         report.violations
     );

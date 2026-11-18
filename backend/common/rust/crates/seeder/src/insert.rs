@@ -61,14 +61,16 @@ pub async fn seed(
 ) -> Result<SeedSummary, SeedError> {
     cfg.validate()?;
 
-    let existing = sqlx::query_scalar!("SELECT COUNT(*) AS `n!: i64` FROM complexes")
-        .fetch_one(pool)
-        .await?;
-    if existing > 0 {
-        if !reset {
+    if reset {
+        // 단지가 없어도 다른 테이블에 행이 남아 있을 수 있으므로 항상 모두 비운다.
+        truncate_all(pool).await?;
+    } else {
+        let existing = sqlx::query_scalar!("SELECT COUNT(*) AS `n!: i64` FROM complexes")
+            .fetch_one(pool)
+            .await?;
+        if existing > 0 {
             return Err(SeedError::NotEmpty);
         }
-        truncate_all(pool).await?;
     }
 
     let data = generate(cfg)?;

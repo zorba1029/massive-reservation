@@ -84,7 +84,7 @@ sqlx-prepare: migrate ## sqlx 오프라인 데이터 갱신 (쿼리를 바꾼 �
 
 loadtest: ## 부하 테스트 (예: make loadtest USERS=200). 예약 API가 떠 있어야 한다
 	mkdir -p loadtest/out
-	$(DC) run --rm $(TTY) -e USERS -e COMPLEXES -e OPEN_IN_SEC -e BG_RPS -e BROWSE_INTERVAL_SEC \
+	$(DC) run --rm $(TTY) -e USERS -e COMPLEXES -e USERS_PER_COMPLEX -e OPEN_IN_SEC -e BG_RPS -e BROWSE_INTERVAL_SEC \
 		k6 run /loadtest/scenarios/$(SCENARIO_JS)
 
 verify: up ## 정합성 검증 (위반이 있으면 종료 코드 2)
@@ -97,10 +97,12 @@ report: ## 마지막 부하 테스트와 검증 결과로 보고서 작성
 		-w /workspace dev scripts/report.sh $(STEP) $(REPORT_NAME)
 
 smoke: ## 한 번에: 스키마 → 가상 데이터 → API → 부하 테스트 → 검증 → 보고서
-	@set -e; \
+	@rm -f loadtest/out/summary.json loadtest/out/verify.json; \
 	trap '$(MAKE) --no-print-directory api-stop' EXIT; \
-	$(MAKE) --no-print-directory seed SEED_ARGS=--reset; \
-	$(MAKE) --no-print-directory api; \
-	$(MAKE) --no-print-directory loadtest; \
-	$(MAKE) --no-print-directory verify VERIFY_ARGS="--out /workspace/loadtest/out/verify.json"; \
-	$(MAKE) --no-print-directory report REPORT_NAME=smoke
+	$(MAKE) --no-print-directory seed SEED_ARGS=--reset || exit 1; \
+	$(MAKE) --no-print-directory api || exit 1; \
+	status=0; \
+	$(MAKE) --no-print-directory loadtest || status=1; \
+	$(MAKE) --no-print-directory verify VERIFY_ARGS="--out /workspace/loadtest/out/verify.json" || status=1; \
+	$(MAKE) --no-print-directory report REPORT_NAME=smoke || status=1; \
+	exit $$status

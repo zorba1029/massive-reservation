@@ -13,16 +13,23 @@ scenario="$root/${SCENARIO:-scenarios/step1_base.toml}"
 out_dir="$root/docs/reports/$step"
 out="$out_dir/$name.md"
 
-for file in "$summary" "$verify" "$scenario"; do
-  if [ ! -s "$file" ]; then
-    echo "보고서에 필요한 파일이 없거나 비어 있다: $file" >&2
-    exit 1
-  fi
-done
+if [ ! -s "$scenario" ]; then
+  echo "시나리오 설정 파일이 없거나 비어 있다: $scenario" >&2
+  exit 1
+fi
 mkdir -p "$out_dir"
+
+# 부하 테스트나 검증이 결과 파일을 남기지 못했어도 보고서는 "실패"로 남긴다.
+# 그래야 이전 실행의 "통과" 보고서가 그대로 남아 있는 일이 없다.
+missing=""
+[ -s "$summary" ] || missing="부하 테스트 결과(summary.json)"
+if [ ! -s "$verify" ]; then
+  missing="${missing:+$missing, }정합성 검증 결과(verify.json)"
+fi
 
 # metric <이름> <필드>: k6 요약에서 값 하나를 꺼낸다.
 metric() {
+  if [ ! -s "$summary" ]; then echo "없음"; return; fi
   jq -r --arg m "$1" --arg f "$2" '.metrics[$m].values[$f] // "없음"' "$summary"
 }
 
@@ -31,14 +38,20 @@ num() {
   if [ "$1" = "없음" ]; then echo "없음"; else printf '%.2f' "$1"; fi
 }
 
-failed_thresholds=$(jq -r '[.metrics | to_entries[] | select(.value.thresholds != null)
-  | .key as $m | .value.thresholds | to_entries[] | select(.value.ok == false) | "\($m): \(.key)"] | join(", ")' "$summary")
-violations=$(jq -r '.violations | length' "$verify")
-confirmed=$(jq -r '.confirmed_total' "$verify")
-revoked=$(jq -r '.revoked_total' "$verify")
-client_successes=$(jq -r '.client_successes // "기록 없음"' "$verify")
+failed_thresholds=""
+if [ -s "$summary" ]; then
+  failed_thresholds=$(jq -r '[.metrics | to_entries[] | select(.value.thresholds != null)
+    | .key as $m | .value.thresholds | to_entries[] | select(.value.ok == false) | "\($m): \(.key)"] | join(", ")' "$summary")
+fi
+violations="없음"; confirmed="없음"; revoked="없음"; client_successes="없음"
+if [ -s "$verify" ]; then
+  violations=$(jq -r '.violations | length' "$verify")
+  confirmed=$(jq -r '.confirmed_total' "$verify")
+  revoked=$(jq -r '.revoked_total' "$verify")
+  client_successes=$(jq -r '.client_successes // "기록 없음"' "$verify")
+fi
 
-if [ -z "$failed_thresholds" ] && [ "$violations" = "0" ]; then
+if [ -z "$missing" ] && [ -z "$failed_thresholds" ] && [ "$violations" = "0" ]; then
   verdict="통과"
 else
   verdict="실패"
@@ -46,13 +59,20 @@ fi
 
 cpus=$(nproc)
 mem_gb=$(awk '/MemTotal/ {printf "%.1f", $2 / 1024 / 1024}' /proc/meminfo)
-failure_rate=$(awk -v r="$(metric http_req_failed rate)" 'BEGIN {printf "%.3f%%", r * 100}')
+failure_rate=$(metric http_req_failed rate)
+if [ "$failure_rate" != "없음" ]; then
+  failure_rate=$(awk -v r="$failure_rate" 'BEGIN {printf "%.3f%%", r * 100}')
+fi
 
 {
   echo "# 부하 테스트 보고서 — $step / $name"
   echo
   echo "**결과: $verdict**"
   echo
+  if [ -n "$missing" ]; then
+    echo "결과 파일이 만들어지지 않았다: $missing. 해당 단계가 중간에 실패했다."
+    echo
+  fi
   echo "## 실행 조건"
   echo
   echo "| 항목 | 값 |"
@@ -87,7 +107,11 @@ failure_rate=$(awk -v r="$(metric http_req_failed rate)" 'BEGIN {printf "%.3f%%"
   done
   echo "| 예약 첫 요청의 전송 지연 p99 (ms) | $(num "$(metric send_lag_ms 'p(99)')") |"
   echo "| 누락된 요청 | $(metric dropped_iterations count) |"
-  echo "| 임계값 | ${failed_thresholds:-모두 통과} |"
+  if [ ! -s "$summary" ]; then
+    echo "| 임계값 | 없음 |"
+  else
+    echo "| 임계값 | ${failed_thresholds:+실패: }${failed_thresholds:-모두 통과} |"
+  fi
   echo
   echo "## 정합성 검증"
   echo
@@ -97,7 +121,7 @@ failure_rate=$(awk -v r="$(metric http_req_failed rate)" 'BEGIN {printf "%.3f%%"
   echo "| 번복된 예약 수 | $revoked |"
   echo "| 부하 발생기가 받은 성공 응답 수 | $client_successes |"
   echo "| 위반 | ${violations}건 |"
-  if [ "$violations" != "0" ]; then
+  if [ -s "$verify" ] && [ "$violations" != "0" ]; then
     echo
     echo "### 위반 목록"
     echo

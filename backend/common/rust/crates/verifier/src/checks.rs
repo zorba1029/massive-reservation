@@ -33,6 +33,8 @@ pub async fn run_checks(pool: &MySqlPool, successes: Option<&Path>) -> Result<Re
     time_conflict(pool, &mut violations).await?;
     quota_counter_mismatch(pool, &mut violations).await?;
     cross_complex_reservation(pool, &mut violations).await?;
+    broken_reference(pool, &mut violations).await?;
+    user_slots_mismatch(pool, &mut violations).await?;
     event_log_mismatch(pool, &mut violations).await?;
     if let Some(lines) = &success_lines {
         lost_confirmation(pool, lines, &mut violations).await?;
@@ -262,28 +264,158 @@ async fn cross_complex_reservation(
     Ok(())
 }
 
-/// (반, 사용자)의 마지막 이벤트 종류가 예약 행의 상태와 다르거나, 이벤트 없이 예약 행만 있다.
-async fn event_log_mismatch(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(), sqlx::Error> {
+/// 예약의 참조가 깨졌다: 반이나 사용자가 없거나, 예약의 회차가 반의 회차와 다르다.
+/// 외래 키를 걸지 않은 테이블이므로 여기서 확인한다. 회차가 어긋난 예약은 상한·시간 겹침 검사를
+/// 피해 갈 수 있으므로 상태와 무관하게 모두 본다.
+async fn broken_reference(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT r.complex_id AS `complex_id!: u64`, r.id AS `reservation_id!: u64`, \
-                CAST(r.status AS CHAR) AS `status!: String`, \
-                COALESCE(CAST(e.kind AS CHAR), '(none)') AS `last_event!: String` \
+                r.class_id AS `class_id!: u64`, r.user_id AS `user_id!: u64`, r.round_id AS `round_id!: u64`, \
+                CAST(c.id IS NULL AS SIGNED) AS `class_missing!: i64`, \
+                CAST(u.id IS NULL AS SIGNED) AS `user_missing!: i64`, \
+                CAST(COALESCE(c.round_id, 0) AS UNSIGNED) AS `class_round!: u64` \
          FROM reservations r \
-         LEFT JOIN reservation_events e \
-           ON e.id = (SELECT MAX(e2.id) FROM reservation_events e2 \
-                      WHERE e2.class_id = r.class_id AND e2.user_id = r.user_id) \
-         WHERE e.id IS NULL OR CAST(e.kind AS CHAR) <> CAST(r.status AS CHAR) \
+         LEFT JOIN classes c ON c.id = r.class_id \
+         LEFT JOIN users u ON u.id = r.user_id \
+         WHERE c.id IS NULL OR u.id IS NULL OR r.round_id <> c.round_id \
          ORDER BY r.id"
     )
     .fetch_all(pool)
     .await?;
     for row in rows {
+        let reason = if row.class_missing != 0 {
+            format!("class {} does not exist", row.class_id)
+        } else if row.user_missing != 0 {
+            format!("user {} does not exist", row.user_id)
+        } else {
+            format!(
+                "round {} but class {} belongs to round {}",
+                row.round_id, row.class_id, row.class_round
+            )
+        };
+        out.push(Violation {
+            check: "broken_reference",
+            complex_id: row.complex_id,
+            detail: format!("reservation {}: {reason}", row.reservation_id),
+        });
+    }
+    Ok(())
+}
+
+/// `user_slots`가 확정 예약의 시간 칸과 다르다. 양쪽 방향을 모두 본다:
+/// 확정 예약의 칸이 `user_slots`에 없거나, 확정 예약이 없는 칸이 `user_slots`에 남아 있다.
+/// 남은 칸은 그 사용자가 그 시간에 다른 반을 예약하지 못하게 막는다.
+async fn user_slots_mismatch(
+    pool: &MySqlPool,
+    out: &mut Vec<Violation>,
+) -> Result<(), sqlx::Error> {
+    let missing = sqlx::query!(
+        "SELECT r.complex_id AS `complex_id!: u64`, r.round_id AS `round_id!: u64`, r.user_id AS `user_id!: u64`, \
+                COUNT(DISTINCT cs.slot_id) AS `slots!: i64` \
+         FROM reservations r \
+         JOIN class_slots cs ON cs.class_id = r.class_id \
+         LEFT JOIN user_slots us \
+           ON us.round_id = r.round_id AND us.user_id = r.user_id AND us.slot_id = cs.slot_id \
+         WHERE r.status = 'CONFIRMED' AND us.slot_id IS NULL \
+         GROUP BY r.complex_id, r.round_id, r.user_id \
+         ORDER BY r.round_id, r.user_id"
+    )
+    .fetch_all(pool)
+    .await?;
+    for row in missing {
+        out.push(Violation {
+            check: "user_slots_mismatch",
+            complex_id: row.complex_id,
+            detail: format!(
+                "round {} user {}: {} slot(s) of confirmed classes missing from user_slots",
+                row.round_id, row.user_id, row.slots
+            ),
+        });
+    }
+
+    let stale = sqlx::query!(
+        "SELECT us.complex_id AS `complex_id!: u64`, us.round_id AS `round_id!: u64`, us.user_id AS `user_id!: u64`, \
+                COUNT(*) AS `slots!: i64` \
+         FROM user_slots us \
+         WHERE NOT EXISTS ( \
+                 SELECT 1 FROM reservations r \
+                 JOIN class_slots cs ON cs.class_id = r.class_id \
+                 WHERE r.status = 'CONFIRMED' AND r.round_id = us.round_id \
+                   AND r.user_id = us.user_id AND cs.slot_id = us.slot_id) \
+         GROUP BY us.complex_id, us.round_id, us.user_id \
+         ORDER BY us.round_id, us.user_id"
+    )
+    .fetch_all(pool)
+    .await?;
+    for row in stale {
+        out.push(Violation {
+            check: "user_slots_mismatch",
+            complex_id: row.complex_id,
+            detail: format!(
+                "round {} user {}: {} slot(s) left in user_slots without a confirmed class",
+                row.round_id, row.user_id, row.slots
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// 이벤트 기록과 예약 행이 어긋난다. 양쪽 방향을 모두 본다:
+/// - 예약 행의 상태가 그 (반, 사용자)의 마지막 이벤트 종류와 다르다.
+/// - 예약 행의 `last_event_id`가 마지막 이벤트를 가리키지 않는다.
+/// - 이벤트 없이 예약 행만 있다.
+/// - 마지막 이벤트가 확정인데 예약 행이 없다.
+async fn event_log_mismatch(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(), sqlx::Error> {
+    let rows = sqlx::query!(
+        "SELECT r.complex_id AS `complex_id!: u64`, r.id AS `reservation_id!: u64`, \
+                CAST(r.status AS CHAR) AS `status!: String`, \
+                COALESCE(CAST(e.kind AS CHAR), '(none)') AS `last_event!: String`, \
+                CAST(e.id IS NOT NULL AND e.event_id <> r.last_event_id AS SIGNED) AS `wrong_pointer!: i64` \
+         FROM reservations r \
+         LEFT JOIN reservation_events e \
+           ON e.id = (SELECT MAX(e2.id) FROM reservation_events e2 \
+                      WHERE e2.class_id = r.class_id AND e2.user_id = r.user_id) \
+         WHERE e.id IS NULL OR CAST(e.kind AS CHAR) <> CAST(r.status AS CHAR) \
+            OR e.event_id <> r.last_event_id \
+         ORDER BY r.id"
+    )
+    .fetch_all(pool)
+    .await?;
+    for row in rows {
+        let pointer = if row.wrong_pointer != 0 {
+            ", last_event_id points elsewhere"
+        } else {
+            ""
+        };
         out.push(Violation {
             check: "event_log_mismatch",
             complex_id: row.complex_id,
             detail: format!(
-                "reservation {}: status {} but last event {}",
+                "reservation {}: status {} but last event {}{pointer}",
                 row.reservation_id, row.status, row.last_event
+            ),
+        });
+    }
+
+    let orphans = sqlx::query!(
+        "SELECT e.complex_id AS `complex_id!: u64`, e.class_id AS `class_id!: u64`, e.user_id AS `user_id!: u64` \
+         FROM reservation_events e \
+         WHERE e.kind = 'CONFIRMED' \
+           AND e.id = (SELECT MAX(e2.id) FROM reservation_events e2 \
+                       WHERE e2.class_id = e.class_id AND e2.user_id = e.user_id) \
+           AND NOT EXISTS (SELECT 1 FROM reservations r \
+                           WHERE r.class_id = e.class_id AND r.user_id = e.user_id) \
+         ORDER BY e.id"
+    )
+    .fetch_all(pool)
+    .await?;
+    for row in orphans {
+        out.push(Violation {
+            check: "event_log_mismatch",
+            complex_id: row.complex_id,
+            detail: format!(
+                "class {} user {}: last event is CONFIRMED but there is no reservation row",
+                row.class_id, row.user_id
             ),
         });
     }
@@ -291,6 +423,8 @@ async fn event_log_mismatch(pool: &MySqlPool, out: &mut Vec<Violation>) -> Resul
 }
 
 /// 부하 발생기가 성공 응답을 받은 예약이 DB에 확정으로 남아 있지 않다.
+/// 성공 응답 파일의 계약: 부하 발생기는 자기가 취소한 예약을 파일에서 뺀다. 그래서 파일에 있는데
+/// DB에서 취소·번복 상태인 예약은 "성공을 응답한 예약이 사라진 것"으로 본다.
 async fn lost_confirmation(
     pool: &MySqlPool,
     lines: &[SuccessLine],
