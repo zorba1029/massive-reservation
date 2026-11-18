@@ -20,7 +20,8 @@ DEV_COMMON = $(DC) run --rm $(TTY) -w /workspace/backend/common/rust dev
 DEV_STEP = $(DC) run --rm $(TTY) -w /workspace/backend/$(STEP)/rust-axum dev
 
 .PHONY: help up down reset migrate db seed api api-logs api-stop \
-	test lint fmt shell shell-common sqlx-prepare loadtest verify report smoke
+	test lint fmt shell shell-common sqlx-prepare loadtest verify report smoke \
+	web web-stop web-install web-test web-lint e2e
 
 help: ## 대상 목록
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -106,3 +107,29 @@ smoke: ## 한 번에: 스키마 → 가상 데이터 → API → 부하 테스�
 	$(MAKE) --no-print-directory verify VERIFY_ARGS="--out /workspace/loadtest/out/verify.json" || status=1; \
 	$(MAKE) --no-print-directory report REPORT_NAME=smoke || status=1; \
 	exit $$status
+
+e2e: ## 예약 전체 흐름 확인: 가상 데이터(열린 회차) → API → 로그인·예약·취소 → 정합성 검증
+	@trap '$(MAKE) --no-print-directory api-stop' EXIT; \
+	$(MAKE) --no-print-directory seed SEED_ARGS=--reset SCENARIO=scenarios/step1_dev.toml || exit 1; \
+	$(MAKE) --no-print-directory api || exit 1; \
+	$(DC) run --rm $(TTY) -w /workspace dev scripts/e2e-reserve.sh || exit 1; \
+	$(MAKE) --no-print-directory verify
+
+# ---- 화면 ----
+
+WEB = $(DC) run --rm $(TTY) --no-deps web
+
+web: ## 화면(Next.js) 기동 — http://localhost:3000
+	$(DC) up -d web
+
+web-stop: ## 화면 중지
+	$(DC) rm -sf web
+
+web-install: ## 화면 의존성 설치 (package-lock.json 기준)
+	$(WEB) npm ci
+
+web-test: ## 화면 단위 테스트
+	$(WEB) npm test
+
+web-lint: ## 화면 형식 검사와 타입 검사
+	$(WEB) sh -c "npm run lint && npm run typecheck"

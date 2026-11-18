@@ -8,8 +8,9 @@
 
 ## 현재 상태
 
-- **현재 단계: step 1 Part A(기반) 완료, Part B(기능과 L1) 시작 전.** 예약 기능은 아직 없다. API는 상태 확인, 서버 시각, 지표만 제공한다.
-- step 1의 남은 부분(B~G)은 [docs/plans/step1-PLAN.md](docs/plans/step1-PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
+- **현재 단계: step 1 Part B(예약 기능과 L1) 완료, Part C(부하 시나리오 완성) 시작 전.**
+- 지금 되는 것: 로그인, 강좌 목록과 잔여석, 예약·취소, 내 예약, 평소 기능, 관리 기능, 화면. 판정은 MySQL 트랜잭션(구성 L1)이다. 문지기(Redis), 동시 처리 상한, 조회 캐시, 연결 풀 분리는 아직 없다.
+- step 1의 남은 부분(C~G)은 [docs/plans/step1-PLAN.md](docs/plans/step1-PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
 - 단계가 바뀌면 이 항목과 아래 "명령" 절을 갱신한다.
 
 ## 문서 지도
@@ -19,7 +20,7 @@
 | [PLAN.md](PLAN.md) | 전체 지도: 배경, 목표, 불변 조건, 구조, 세 단계의 개요 |
 | [docs/plans/step1-PLAN.md](docs/plans/step1-PLAN.md) | step 1: 장애 재현과 구조 개선 (단지 1개, 1,500 → 5천 명) |
 | [docs/plans/step1-part-a-foundation.md](docs/plans/step1-part-a-foundation.md) | step 1 Part A(기반)의 작업 단위 계획 (완료) |
-| [docs/plans/step1-part-b-features.md](docs/plans/step1-part-b-features.md) | step 1 Part B(예약 기능과 L1)의 작업 단위 계획 |
+| [docs/plans/step1-part-b-features.md](docs/plans/step1-part-b-features.md) | step 1 Part B(예약 기능과 L1)의 작업 단위 계획 (완료) |
 | [docs/plans/step2-PLAN.md](docs/plans/step2-PLAN.md) | step 2: 여러 단지 동시, 수만 명 (초안) |
 | [docs/plans/step3-PLAN.md](docs/plans/step3-PLAN.md) | step 3: 300만 가입자 플랫폼 준비 (초안) |
 | `docs/reports/stepN/` | step별 측정 보고서 |
@@ -28,7 +29,7 @@
 
 ## 기술 스택
 
-- 프런트엔드: Next.js (App Router), TypeScript — `frontend/nextjs/` (step 1 Part B부터)
+- 프런트엔드: Next.js 16 (App Router), TypeScript, Vitest — `frontend/nextjs/`. 이 버전은 이전 버전과 다른 점이 많다. 코드를 쓰기 전에 `frontend/nextjs/AGENTS.md`의 안내대로 `node_modules/next/dist/docs/`의 해당 문서를 읽는다.
 - 백엔드: Rust, Axum, Tokio, sqlx
   - 공용: `backend/common/rust/` — 도메인 규칙, DB 스키마, 가상 데이터 생성기, 정합성 검증 도구
   - step별 예약 API: `backend/step1/rust-axum/`, `backend/step2/rust-axum/`, …
@@ -70,6 +71,9 @@
 - **기본 구조는 문지기 구조다** (§5, §6): MySQL이 판정하고, 그 앞에서 Redis 입장 토큰과 동시 처리 상한으로 거른다. Redis 판정 방식(방식 A)은 step 2의 비교 실험용(`backend/step2/rust-axum-redis-judge/`)이며, 요청 없이 기본 경로에 넣지 않는다.
 - **DB가 진실이고 토큰은 근사값이다** (§6.2): Redis의 값으로 예약을 확정하지 않는다. 토큰이 틀려도 불변 조건이 깨지지 않아야 한다. 토큰은 주기적으로 DB 기준으로 다시 맞춘다.
 - **판정은 원자적으로** (§6.1): 멱등 키 확인, 오픈 여부, 정원·중복·상한·시간 겹침 확인, 기록은 하나의 MySQL 트랜잭션이다. 좌석은 조건부 갱신(`reserved < capacity`)의 영향 행 수로 판정한다. "읽고 → 판단하고 → 쓰는" 코드를 애플리케이션에서 나누어 작성하지 않는다.
+- **잠금 순서** (step1-part-b 계획): 모든 판정 트랜잭션은 `classes` → `reservations` → `user_round_quota` → `user_slots` → `reservation_events` 순서로 잠근다. 없는 행을 잠금 읽기(`FOR UPDATE`)로 먼저 찾지 않는다(색인의 빈 구간이 잠겨 다른 반의 요청과 교착한다). 먼저 넣어 보고 중복이면 읽는다.
+- **멱등 키** : 같은 키의 재요청은, 그 키의 이벤트가 예약의 현재 상태(`reservations.last_event_id`)일 때만 이전 결과를 돌려준다. 아니면 `IDEMPOTENCY_KEY_REUSED`. 클라이언트는 작업마다 새 키를 만들고, 같은 작업을 다시 보낼 때만 같은 키를 쓴다. 판정에 들어간 뒤 거절할 때는 같은 키의 확정이 먼저 커밋됐는지 다시 확인한다.
+- **판정 코드를 고치면** 동시 실행 테스트를 반복해서 돌린다: `make shell`에서 `cargo test -p api --test judge_concurrency -- --test-threads=1`을 20회.
 - **시간 초과는 "실패"가 아니라 "모름"이다** (§6.1): 결과를 확인하지 못한 요청의 토큰은 돌려주지 않고 `UNKNOWN`을 응답한다. 업무상 거절일 때만 토큰을 돌려준다. 취소는 커밋된 뒤에 토큰을 돌려준다.
 - **연결 풀 앞에서 무한정 기다리게 하지 않는다** (§6.1): 단지별 동시 처리 상한을 넘으면 정해진 시간만 기다리게 하고 `BUSY`로 거절한다.
 - **칸막이** (§6.3): 예약 경로는 전용 DB 연결 풀을 쓰고 상한을 고정한다. `인스턴스 수 × 풀 크기`의 합은 DB 최대 연결 수를 넘지 않는다. 조회(목록, 잔여석)는 캐시로 제공하고 주 DB에 직접 닿지 않게 한다.
@@ -126,11 +130,15 @@
 | `make verify` | 정합성 검증. 위반이 있으면 종료 코드 2 |
 | `make report` | 마지막 부하 테스트와 검증 결과로 `docs/reports/<step>/<이름>.md` 작성 |
 | `make smoke` | 한 번에: 스키마 → 가상 데이터 → API → 부하 테스트 → 검증 → 보고서 |
+| `make e2e` | 예약 전체 흐름 확인: 열린 회차로 가상 데이터 → API → 로그인·예약·취소 → 정합성 검증 |
+| `make web` / `make web-stop` | 화면(Next.js) 기동 / 중지 — `localhost:3000` |
+| `make web-test` / `make web-lint` / `make web-install` | 화면 단위 테스트 / 형식·타입 검사 / 의존성 설치 |
 | `make shell` / `make shell-common` / `make db` | step 워크스페이스 셸 / 공용 워크스페이스 셸 / MySQL 클라이언트 |
 
 - 대상 step은 `STEP` 변수로 고른다(기본 `step1`). 예: `make api STEP=step2`.
 - 특정 테스트만 돌릴 때: `make shell-common` 또는 `make shell`로 들어가 `cargo test -p <크레이트> --test <이름>`.
-- 접속 주소: 예약 API `localhost:8080`, Prometheus `localhost:9090`, Grafana `localhost:3001`(대시보드 "Reservation Overview"). 포트가 겹치면 `.env.example`을 `.env`로 복사해 바꾼다.
+- 화면에서 직접 써 보려면: `make seed SEED_ARGS=--reset SCENARIO=scenarios/step1_dev.toml`(회차가 열려 있는 작은 단지) → `make api` → `make web`. 가상 계정은 `c1_u2`(관리자는 `c1_u1`), 비밀번호 `test-password`.
+- 접속 주소: 화면 `localhost:3000`, 예약 API `localhost:8080`, Prometheus `localhost:9090`, Grafana `localhost:3001`(대시보드 "Reservation Overview"). 포트가 겹치면 `.env.example`을 `.env`로 복사해 바꾼다.
 - 마이그레이션 파일을 바꾸면 `make reset` 후 다시 적용한다(이미 적용된 파일은 수정하지 않고 새 파일을 추가하는 것이 원칙이다).
 - Claude Code의 샌드박스 안에서는 git 쓰기와 Docker 접속이 막힌다. `git commit`과 `make`(docker) 명령은 샌드박스 밖에서 실행해야 한다.
 
