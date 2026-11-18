@@ -11,12 +11,15 @@ TTY := $(shell [ -t 0 ] || echo -T)
 DEV_COMMON = $(DC) run --rm $(TTY) -w /workspace/backend/common/rust dev
 DEV_STEP = $(DC) run --rm $(TTY) -w /workspace/backend/$(STEP)/rust-axum dev
 
-.PHONY: test lint fmt shell shell-common sqlx-prepare up down reset migrate db seed api api-logs api-stop verify
+.PHONY: test lint fmt shell shell-common sqlx-prepare up down reset migrate db seed api api-logs api-stop verify loadtest
+
+SCENARIO_JS ?= smoke.js
 
 SCENARIO ?= scenarios/step1_base.toml
 
-up: ## MySQL 기동 (준비될 때까지 최대 60초 대기)
+up: ## MySQL과 관측 도구 기동 (MySQL이 준비될 때까지 최대 60초 대기)
 	$(DC) up -d --wait --wait-timeout 60 mysql
+	$(DC) up -d mysqld-exporter prometheus grafana
 
 down: ## 컨테이너 중지
 	$(DC) --profile tools down
@@ -67,3 +70,8 @@ api-stop: ## 예약 API 중지
 
 verify: up ## 정합성 검증 (위반이 있으면 종료 코드 2)
 	$(DEV_COMMON) cargo run --release -q -p verifier -- $(VERIFY_ARGS)
+
+loadtest: ## 부하 테스트 (예: make loadtest USERS=200). 예약 API가 떠 있어야 한다
+	mkdir -p loadtest/out
+	$(DC) run --rm $(TTY) -e USERS -e COMPLEXES -e OPEN_IN_SEC -e BG_RPS -e BROWSE_INTERVAL_SEC \
+		k6 run /loadtest/scenarios/$(SCENARIO_JS)
