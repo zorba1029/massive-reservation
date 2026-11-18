@@ -7,14 +7,14 @@ use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use serde_json::json;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::AppState;
 use crate::auth;
-use crate::handlers::{catalog, reservations};
+use crate::handlers::{admin, background, catalog, reservations};
 
 /// 부하의 종류를 알리는 요청 헤더. 평소 트래픽과 예약 폭주의 지연을 따로 보기 위해 쓴다.
 const TRAFFIC_HEADER: &str = "x-traffic-kind";
@@ -47,6 +47,14 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/reservations/{reservation_id}",
             delete(reservations::cancel),
+        )
+        .route("/api/v1/bg/notices", get(background::notices))
+        .route("/api/v1/bg/me", get(background::me))
+        .route("/api/v1/bg/visits", post(background::visit))
+        .route("/api/v1/admin/rounds/{round_id}/status", get(admin::status))
+        .route(
+            "/api/v1/admin/rounds/{round_id}/schedule",
+            put(admin::set_schedule),
         )
         .layer(middleware::from_fn_with_state(state.clone(), track_request))
         .layer(cors(&state.config.cors_allowed_origin))

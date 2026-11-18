@@ -1,5 +1,7 @@
 //! 요청 처리기.
 
+pub mod admin;
+pub mod background;
 pub mod catalog;
 pub mod reservations;
 

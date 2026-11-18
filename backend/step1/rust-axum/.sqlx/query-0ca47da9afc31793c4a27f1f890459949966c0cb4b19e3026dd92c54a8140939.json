@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE rounds SET open_at = FROM_UNIXTIME(? * 0.001), close_at = FROM_UNIXTIME(? * 0.001) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "0ca47da9afc31793c4a27f1f890459949966c0cb4b19e3026dd92c54a8140939"
+}
