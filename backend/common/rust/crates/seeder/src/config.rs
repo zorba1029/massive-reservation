@@ -58,7 +58,9 @@ impl SeedConfig {
         ];
         for (name, value) in positive {
             if value == 0 {
-                return Err(ConfigError::Invalid(format!("{name}은(는) 1 이상이어야 한다")));
+                return Err(ConfigError::Invalid(format!(
+                    "{name}은(는) 1 이상이어야 한다"
+                )));
             }
         }
         if self.courses_per_complex > self.classes_per_complex {
@@ -68,7 +70,9 @@ impl SeedConfig {
             )));
         }
         if self.close_at <= self.open_at {
-            return Err(ConfigError::Invalid("close_at은 open_at보다 뒤여야 한다".to_string()));
+            return Err(ConfigError::Invalid(
+                "close_at은 open_at보다 뒤여야 한다".to_string(),
+            ));
         }
         if !is_valid_month(&self.target_month) {
             return Err(ConfigError::Invalid(format!(

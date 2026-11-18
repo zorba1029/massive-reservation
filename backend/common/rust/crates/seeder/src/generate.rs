@@ -63,8 +63,18 @@ pub struct Generated {
     pub class_slots: Vec<ClassSlotRow>,
 }
 
-const COURSE_NAMES: [&str; 10] =
-    ["요가", "필라테스", "수영", "골프", "헬스", "탁구", "서예", "영어 회화", "바둑", "줌바"];
+const COURSE_NAMES: [&str; 10] = [
+    "요가",
+    "필라테스",
+    "수영",
+    "골프",
+    "헬스",
+    "탁구",
+    "서예",
+    "영어 회화",
+    "바둑",
+    "줌바",
+];
 
 /// 요일 패턴: 주 2회(화·목), 주 3회(월·수·금), 매일(월~금).
 const DAY_PATTERNS: [u8; 3] = [0b000_1010, 0b001_0101, 0b001_1111];
@@ -88,7 +98,10 @@ pub fn generate(cfg: &SeedConfig) -> Result<Generated, ScheduleError> {
 
     for complex_id in 1..=cfg.complexes {
         let base = complex_id - 1;
-        out.complexes.push(ComplexRow { id: complex_id, name: format!("가상 단지 {complex_id}") });
+        out.complexes.push(ComplexRow {
+            id: complex_id,
+            name: format!("가상 단지 {complex_id}"),
+        });
 
         for n in 1..=cfg.users_per_complex {
             out.users.push(UserRow {
@@ -123,7 +136,10 @@ pub fn generate(cfg: &SeedConfig) -> Result<Generated, ScheduleError> {
 
         // 단지마다 회차 하나. 회차 ID는 단지 ID와 같다.
         let round_id = complex_id;
-        out.rounds.push(RoundRow { id: round_id, complex_id });
+        out.rounds.push(RoundRow {
+            id: round_id,
+            complex_id,
+        });
 
         let class_base = base * cfg.classes_per_complex;
         for j in 0..cfg.classes_per_complex {
@@ -133,7 +149,11 @@ pub fn generate(cfg: &SeedConfig) -> Result<Generated, ScheduleError> {
             let block_count = BLOCK_COUNTS[rng.random_range(0..BLOCK_COUNTS.len())];
             let schedule = Schedule::new(days_mask, start_block, block_count)?;
             for slot in schedule.slots() {
-                out.class_slots.push(ClassSlotRow { class_id, slot_id: slot.0, complex_id });
+                out.class_slots.push(ClassSlotRow {
+                    class_id,
+                    slot_id: slot.0,
+                    complex_id,
+                });
             }
             out.classes.push(ClassRow {
                 id: class_id,
@@ -141,7 +161,9 @@ pub fn generate(cfg: &SeedConfig) -> Result<Generated, ScheduleError> {
                 round_id,
                 // 반을 강좌들에 고르게 나눈다. 강좌 수 ≤ 반 수이므로 강좌마다 반이 하나 이상 생긴다.
                 course_id: course_base + j % cfg.courses_per_complex + 1,
-                instructor_id: instructor_base + rng.random_range(0..cfg.instructors_per_complex) + 1,
+                instructor_id: instructor_base
+                    + rng.random_range(0..cfg.instructors_per_complex)
+                    + 1,
                 schedule,
             });
         }

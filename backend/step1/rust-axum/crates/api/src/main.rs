@@ -30,7 +30,9 @@ async fn run() -> Result<(), String> {
         .connect_lazy(&config.database_url)
         .map_err(|e| format!("DB 설정이 잘못됐다: {e}"))?;
     let state = AppState::new(pool).map_err(|e| format!("지표를 등록할 수 없다: {e}"))?;
-    let listener = TcpListener::bind(config.addr).await.map_err(|e| format!("{}에 열 수 없다: {e}", config.addr))?;
+    let listener = TcpListener::bind(config.addr)
+        .await
+        .map_err(|e| format!("{}에 열 수 없다: {e}", config.addr))?;
     eprintln!("listening on {}", config.addr);
     axum::serve(listener, build_router(state))
         .with_graceful_shutdown(shutdown_signal())

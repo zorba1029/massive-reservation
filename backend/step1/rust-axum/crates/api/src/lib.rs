@@ -21,6 +21,9 @@ pub struct AppState {
 
 impl AppState {
     pub fn new(pool: MySqlPool) -> Result<Self, prometheus::Error> {
-        Ok(Self { pool, metrics: Arc::new(Metrics::new()?) })
+        Ok(Self {
+            pool,
+            metrics: Arc::new(Metrics::new()?),
+        })
     }
 }

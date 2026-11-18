@@ -43,7 +43,14 @@ async fn counts_match_config(pool: MySqlPool) {
     let slots_in_db = count(&pool, "class_slots").await as u64;
     assert_eq!(
         summary,
-        SeedSummary { complexes: 2, users: 200, classes: 20, class_slots: slots_in_db, rounds: 2, seats: 300 }
+        SeedSummary {
+            complexes: 2,
+            users: 200,
+            classes: 20,
+            class_slots: slots_in_db,
+            rounds: 2,
+            seats: 300
+        }
     );
     assert_eq!(count(&pool, "users").await, 200);
     assert_eq!(count(&pool, "classes").await, 20);
@@ -99,18 +106,20 @@ async fn all_users_can_be_found_by_login_rule(pool: MySqlPool) {
     for complex in 1..=2u64 {
         for n in [1u64, 50, 100] {
             let login = format!("c{complex}_u{n}");
-            let found: Option<(u64,)> = sqlx::query_as("SELECT complex_id FROM users WHERE login = ?")
-                .bind(&login)
-                .fetch_optional(&pool)
-                .await
-                .unwrap();
+            let found: Option<(u64,)> =
+                sqlx::query_as("SELECT complex_id FROM users WHERE login = ?")
+                    .bind(&login)
+                    .fetch_optional(&pool)
+                    .await
+                    .unwrap();
             assert_eq!(found, Some((complex,)), "{login}");
         }
-        let per_complex: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE complex_id = ?")
-            .bind(complex)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let per_complex: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE complex_id = ?")
+                .bind(complex)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(per_complex, 100);
     }
 }

@@ -34,24 +34,46 @@ impl Metrics {
             &["outcome"],
         )?;
         let db_pool_acquire = HistogramVec::new(
-            HistogramOpts::new("db_pool_acquire_duration_seconds", "DB 연결을 얻기까지 기다린 시간(초)")
-                .buckets(DURATION_BUCKETS.to_vec()),
+            HistogramOpts::new(
+                "db_pool_acquire_duration_seconds",
+                "DB 연결을 얻기까지 기다린 시간(초)",
+            )
+            .buckets(DURATION_BUCKETS.to_vec()),
             &["pool"],
         )?;
         registry.register(Box::new(http_requests.clone()))?;
         registry.register(Box::new(http_duration.clone()))?;
         registry.register(Box::new(reservation_outcomes.clone()))?;
         registry.register(Box::new(db_pool_acquire.clone()))?;
-        Ok(Self { registry, http_requests, http_duration, reservation_outcomes, db_pool_acquire })
+        Ok(Self {
+            registry,
+            http_requests,
+            http_duration,
+            reservation_outcomes,
+            db_pool_acquire,
+        })
     }
 
-    pub fn observe_http(&self, method: &str, route: &str, status: u16, traffic: &str, elapsed: Duration) {
-        self.http_requests.with_label_values(&[method, route, status.to_string().as_str(), traffic]).inc();
-        self.http_duration.with_label_values(&[method, route, traffic]).observe(elapsed.as_secs_f64());
+    pub fn observe_http(
+        &self,
+        method: &str,
+        route: &str,
+        status: u16,
+        traffic: &str,
+        elapsed: Duration,
+    ) {
+        self.http_requests
+            .with_label_values(&[method, route, status.to_string().as_str(), traffic])
+            .inc();
+        self.http_duration
+            .with_label_values(&[method, route, traffic])
+            .observe(elapsed.as_secs_f64());
     }
 
     pub fn observe_pool_acquire(&self, pool: &str, elapsed: Duration) {
-        self.db_pool_acquire.with_label_values(&[pool]).observe(elapsed.as_secs_f64());
+        self.db_pool_acquire
+            .with_label_values(&[pool])
+            .observe(elapsed.as_secs_f64());
     }
 
     /// Prometheus 텍스트 형식으로 내보낸다.

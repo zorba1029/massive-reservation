@@ -1,0 +1,64 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT q.complex_id AS `complex_id!: u64`, q.round_id AS `round_id!: u64`, q.user_id AS `user_id!: u64`, CAST(q.reserved_count AS SIGNED) AS `counter!: i64`, CAST(COALESCE(a.cnt, 0) AS SIGNED) AS `confirmed!: i64` FROM user_round_quota q LEFT JOIN (SELECT round_id, user_id, COUNT(*) AS cnt FROM reservations WHERE status = 'CONFIRMED' GROUP BY round_id, user_id) a ON a.round_id = q.round_id AND a.user_id = q.user_id WHERE q.reserved_count <> COALESCE(a.cnt, 0) UNION ALL SELECT r.complex_id, r.round_id, r.user_id, CAST(0 AS SIGNED), CAST(COUNT(*) AS SIGNED) FROM reservations r LEFT JOIN user_round_quota q ON q.round_id = r.round_id AND q.user_id = r.user_id WHERE r.status = 'CONFIRMED' AND q.user_id IS NULL GROUP BY r.complex_id, r.round_id, r.user_id ORDER BY 2, 3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "complex_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | BINARY",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "round_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | BINARY",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "user_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | BINARY",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "counter!: i64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | BINARY",
+          "max_size": 21
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "confirmed!: i64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | BINARY",
+          "max_size": 21
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "417cbef39a2e19a6dfdd410e838ab66a1d2ed8b9da5689365593dc454ca31aca"
+}

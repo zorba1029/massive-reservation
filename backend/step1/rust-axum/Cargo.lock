@@ -13,7 +13,6 @@ name = "api"
 version = "0.1.0"
 dependencies = [
  "axum",
- "domain",
  "http-body-util",
  "prometheus",
  "serde",
@@ -242,14 +241,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "domain"
-version = "0.1.0"
-dependencies = [
- "serde",
- "thiserror",
 ]
 
 [[package]]

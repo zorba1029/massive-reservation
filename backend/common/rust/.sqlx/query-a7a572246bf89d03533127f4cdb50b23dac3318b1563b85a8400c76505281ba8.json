@@ -1,0 +1,54 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT r.complex_id AS `complex_id!: u64`, r.id AS `reservation_id!: u64`, CAST(r.status AS CHAR) AS `status!: String`, COALESCE(CAST(e.kind AS CHAR), '(none)') AS `last_event!: String` FROM reservations r LEFT JOIN reservation_events e ON e.id = (SELECT MAX(e2.id) FROM reservation_events e2 WHERE e2.class_id = r.class_id AND e2.user_id = r.user_id) WHERE e.id IS NULL OR CAST(e.kind AS CHAR) <> CAST(r.status AS CHAR) ORDER BY r.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "complex_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "reservation_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | PRIMARY_KEY | UNSIGNED | AUTO_INCREMENT",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status!: String",
+        "type_info": {
+          "type": "VarString",
+          "flags": "",
+          "max_size": 36
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "last_event!: String",
+        "type_info": {
+          "type": "VarString",
+          "flags": "NOT_NULL",
+          "max_size": 36
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "a7a572246bf89d03533127f4cdb50b23dac3318b1563b85a8400c76505281ba8"
+}

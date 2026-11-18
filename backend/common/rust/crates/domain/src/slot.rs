@@ -52,7 +52,11 @@ impl Schedule {
         if u16::from(start_block) + u16::from(block_count) > u16::from(BLOCKS_PER_DAY) {
             return Err(ScheduleError::PastMidnight);
         }
-        Ok(Self { days_mask, start_block, block_count })
+        Ok(Self {
+            days_mask,
+            start_block,
+            block_count,
+        })
     }
 
     /// 이 일정이 차지하는 시간 칸. 요일 순, 그 안에서는 칸 순으로 정렬되어 있다.
@@ -60,7 +64,8 @@ impl Schedule {
         (0..DAYS_PER_WEEK)
             .filter(|day| self.days_mask & (1 << day) != 0)
             .flat_map(|day| {
-                let first = u16::from(day) * u16::from(BLOCKS_PER_DAY) + u16::from(self.start_block);
+                let first =
+                    u16::from(day) * u16::from(BLOCKS_PER_DAY) + u16::from(self.start_block);
                 (first..first + u16::from(self.block_count)).map(SlotId)
             })
             .collect()
@@ -71,7 +76,8 @@ impl Schedule {
         let shares_day = self.days_mask & other.days_mask != 0;
         let self_end = u16::from(self.start_block) + u16::from(self.block_count);
         let other_end = u16::from(other.start_block) + u16::from(other.block_count);
-        let overlaps = u16::from(self.start_block) < other_end && u16::from(other.start_block) < self_end;
+        let overlaps =
+            u16::from(self.start_block) < other_end && u16::from(other.start_block) < self_end;
         shares_day && overlaps
     }
 }
@@ -140,7 +146,10 @@ mod tests {
 
     #[test]
     fn rejects_invalid_day_bits() {
-        assert_eq!(Schedule::new(0b1000_0000, 60, 6), Err(ScheduleError::InvalidDayBits));
+        assert_eq!(
+            Schedule::new(0b1000_0000, 60, 6),
+            Err(ScheduleError::InvalidDayBits)
+        );
     }
 
     #[test]

@@ -29,20 +29,32 @@ impl AppConfig {
     }
 
     /// 환경 변수 조회 방법을 받아 설정을 만든다(테스트에서 환경을 건드리지 않기 위함).
-    pub fn from_lookup(lookup: impl Fn(&'static str) -> Option<String>) -> Result<Self, ConfigError> {
+    pub fn from_lookup(
+        lookup: impl Fn(&'static str) -> Option<String>,
+    ) -> Result<Self, ConfigError> {
         let addr_text = lookup("API_ADDR").unwrap_or_else(|| DEFAULT_ADDR.to_string());
-        let addr = addr_text
-            .parse()
-            .map_err(|_| ConfigError::Invalid { name: "API_ADDR", value: addr_text.clone() })?;
+        let addr = addr_text.parse().map_err(|_| ConfigError::Invalid {
+            name: "API_ADDR",
+            value: addr_text.clone(),
+        })?;
         let database_url = lookup("DATABASE_URL").ok_or(ConfigError::Missing("DATABASE_URL"))?;
         let db_max_connections = match lookup("DB_MAX_CONNECTIONS") {
             None => DEFAULT_DB_MAX_CONNECTIONS,
             Some(text) => match text.parse::<u32>() {
                 Ok(n) if n > 0 => n,
-                _ => return Err(ConfigError::Invalid { name: "DB_MAX_CONNECTIONS", value: text }),
+                _ => {
+                    return Err(ConfigError::Invalid {
+                        name: "DB_MAX_CONNECTIONS",
+                        value: text,
+                    });
+                }
             },
         };
-        Ok(Self { addr, database_url, db_max_connections })
+        Ok(Self {
+            addr,
+            database_url,
+            db_max_connections,
+        })
     }
 }
 
@@ -50,8 +62,15 @@ impl AppConfig {
 mod tests {
     use super::*;
 
-    fn lookup(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&'static str) -> Option<String> {
-        move |name| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| v.to_string())
+    fn lookup(
+        pairs: &'static [(&'static str, &'static str)],
+    ) -> impl Fn(&'static str) -> Option<String> {
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| v.to_string())
+        }
     }
 
     #[test]
@@ -63,23 +82,50 @@ mod tests {
 
     #[test]
     fn missing_database_url_is_rejected() {
-        assert_eq!(AppConfig::from_lookup(lookup(&[])), Err(ConfigError::Missing("DATABASE_URL")));
+        assert_eq!(
+            AppConfig::from_lookup(lookup(&[])),
+            Err(ConfigError::Missing("DATABASE_URL"))
+        );
     }
 
     #[test]
     fn zero_or_non_numeric_pool_size_is_rejected() {
-        for bad in [&[("DATABASE_URL", "mysql://x"), ("DB_MAX_CONNECTIONS", "0")], &[
-            ("DATABASE_URL", "mysql://x"),
-            ("DB_MAX_CONNECTIONS", "many"),
-        ]] {
+        for bad in [
+            &[("DATABASE_URL", "mysql://x"), ("DB_MAX_CONNECTIONS", "0")],
+            &[
+                ("DATABASE_URL", "mysql://x"),
+                ("DB_MAX_CONNECTIONS", "many"),
+            ],
+        ] {
             let result = AppConfig::from_lookup(lookup(bad));
-            assert!(matches!(result, Err(ConfigError::Invalid { name: "DB_MAX_CONNECTIONS", .. })), "{result:?}");
+            assert!(
+                matches!(
+                    result,
+                    Err(ConfigError::Invalid {
+                        name: "DB_MAX_CONNECTIONS",
+                        ..
+                    })
+                ),
+                "{result:?}"
+            );
         }
     }
 
     #[test]
     fn bad_address_is_rejected() {
-        let result = AppConfig::from_lookup(lookup(&[("DATABASE_URL", "mysql://x"), ("API_ADDR", "nowhere")]));
-        assert!(matches!(result, Err(ConfigError::Invalid { name: "API_ADDR", .. })), "{result:?}");
+        let result = AppConfig::from_lookup(lookup(&[
+            ("DATABASE_URL", "mysql://x"),
+            ("API_ADDR", "nowhere"),
+        ]));
+        assert!(
+            matches!(
+                result,
+                Err(ConfigError::Invalid {
+                    name: "API_ADDR",
+                    ..
+                })
+            ),
+            "{result:?}"
+        );
     }
 }

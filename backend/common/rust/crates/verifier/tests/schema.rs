@@ -45,7 +45,11 @@ async fn base(pool: &MySqlPool) -> u64 {
     1
 }
 
-async fn insert_reservation(pool: &MySqlPool, class_id: u64, user_id: u64) -> Result<(), sqlx::Error> {
+async fn insert_reservation(
+    pool: &MySqlPool,
+    class_id: u64,
+    user_id: u64,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO reservations (complex_id, round_id, class_id, user_id, status, last_event_id) \
          VALUES (1, 1, ?, ?, 'CONFIRMED', UUID_TO_BIN(UUID()))",
@@ -95,7 +99,9 @@ async fn duplicate_event_id_is_rejected(pool: MySqlPool) {
 async fn duplicate_idem_key_is_rejected(pool: MySqlPool) {
     base(&pool).await;
     insert_event(&pool, [1; 16], 7, Some("k1")).await.unwrap();
-    let err = insert_event(&pool, [2; 16], 7, Some("k1")).await.unwrap_err();
+    let err = insert_event(&pool, [2; 16], 7, Some("k1"))
+        .await
+        .unwrap_err();
     assert_eq!(mysql_errno(err), DUPLICATE);
 }
 
@@ -111,7 +117,11 @@ async fn overlapping_user_slot_is_rejected(pool: MySqlPool) {
     base(&pool).await;
     let insert = "INSERT INTO user_slots (round_id, user_id, slot_id, complex_id, class_id) VALUES (1, 7, 60, 1, ?)";
     sqlx::query(insert).bind(1u64).execute(&pool).await.unwrap();
-    let err = sqlx::query(insert).bind(2u64).execute(&pool).await.unwrap_err();
+    let err = sqlx::query(insert)
+        .bind(2u64)
+        .execute(&pool)
+        .await
+        .unwrap_err();
     assert_eq!(mysql_errno(err), DUPLICATE);
 }
 
@@ -135,10 +145,12 @@ async fn quota_cannot_exceed_max(pool: MySqlPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let err = sqlx::query("UPDATE user_round_quota SET reserved_count = 4 WHERE round_id = 1 AND user_id = 7")
-        .execute(&pool)
-        .await
-        .unwrap_err();
+    let err = sqlx::query(
+        "UPDATE user_round_quota SET reserved_count = 4 WHERE round_id = 1 AND user_id = 7",
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
     assert_eq!(mysql_errno(err), CHECK_VIOLATED);
 }
 
@@ -155,5 +167,8 @@ async fn every_table_has_complex_id(pool: MySqlPool) {
     .fetch_all(&pool)
     .await
     .unwrap();
-    assert_eq!(without, vec!["_sqlx_migrations".to_string(), "complexes".to_string()]);
+    assert_eq!(
+        without,
+        vec!["_sqlx_migrations".to_string(), "complexes".to_string()]
+    );
 }

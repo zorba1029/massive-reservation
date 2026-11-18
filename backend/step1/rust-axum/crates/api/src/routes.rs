@@ -49,14 +49,22 @@ async fn track_request(State(state): State<AppState>, request: Request, next: Ne
     let traffic = traffic_kind(request.headers());
     let started = Instant::now();
     let response = next.run(request).await;
-    state.metrics.observe_http(&method, &route, response.status().as_u16(), traffic, started.elapsed());
+    state.metrics.observe_http(
+        &method,
+        &route,
+        response.status().as_u16(),
+        traffic,
+        started.elapsed(),
+    );
     response
 }
 
 async fn healthz(State(state): State<AppState>) -> Response {
     let started = Instant::now();
     let acquired = state.pool.acquire().await;
-    state.metrics.observe_pool_acquire(DEFAULT_POOL, started.elapsed());
+    state
+        .metrics
+        .observe_pool_acquire(DEFAULT_POOL, started.elapsed());
     let healthy = match acquired {
         Ok(mut conn) => sqlx::query("SELECT 1").execute(&mut *conn).await.is_ok(),
         Err(_) => false,
@@ -64,13 +72,19 @@ async fn healthz(State(state): State<AppState>) -> Response {
     if healthy {
         (StatusCode::OK, Json(json!({ "status": "ok" }))).into_response()
     } else {
-        (StatusCode::SERVICE_UNAVAILABLE, Json(json!({ "status": "degraded" }))).into_response()
+        (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "status": "degraded" })),
+        )
+            .into_response()
     }
 }
 
 async fn server_time() -> Response {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(elapsed) => Json(json!({ "server_time_ms": elapsed.as_millis() as u64 })).into_response(),
+        Ok(elapsed) => {
+            Json(json!({ "server_time_ms": elapsed.as_millis() as u64 })).into_response()
+        }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }

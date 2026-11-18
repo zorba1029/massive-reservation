@@ -48,9 +48,14 @@ async fn main() -> ExitCode {
 async fn run(args: &Args) -> Result<(SeedSummary, u64), SeedError> {
     let config = SeedConfig::from_path(&args.config)?;
     let database_url = std::env::var("DATABASE_URL").map_err(|_| {
-        SeedError::Config(seeder::ConfigError::Invalid("환경 변수 DATABASE_URL이 없다".to_string()))
+        SeedError::Config(seeder::ConfigError::Invalid(
+            "환경 변수 DATABASE_URL이 없다".to_string(),
+        ))
     })?;
-    let pool = MySqlPoolOptions::new().max_connections(2).connect(&database_url).await?;
+    let pool = MySqlPoolOptions::new()
+        .max_connections(2)
+        .connect(&database_url)
+        .await?;
     let summary = seed(&pool, &config, args.reset).await?;
     Ok((summary, config.users_per_complex))
 }

@@ -11,7 +11,7 @@ TTY := $(shell [ -t 0 ] || echo -T)
 DEV_COMMON = $(DC) run --rm $(TTY) -w /workspace/backend/common/rust dev
 DEV_STEP = $(DC) run --rm $(TTY) -w /workspace/backend/$(STEP)/rust-axum dev
 
-.PHONY: test lint fmt shell shell-common sqlx-prepare up down reset migrate db seed api api-logs api-stop
+.PHONY: test lint fmt shell shell-common sqlx-prepare up down reset migrate db seed api api-logs api-stop verify
 
 SCENARIO ?= scenarios/step1_base.toml
 
@@ -64,3 +64,6 @@ api-logs: ## 예약 API 로그
 
 api-stop: ## 예약 API 중지
 	$(DC) rm -sf api
+
+verify: up ## 정합성 검증 (위반이 있으면 종료 코드 2)
+	$(DEV_COMMON) cargo run --release -q -p verifier -- $(VERIFY_ARGS)
