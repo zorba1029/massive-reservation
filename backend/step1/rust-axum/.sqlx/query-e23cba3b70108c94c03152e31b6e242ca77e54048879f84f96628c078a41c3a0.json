@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO user_slots (round_id, user_id, slot_id, complex_id, class_id) SELECT ?, ?, slot_id, ?, class_id FROM class_slots WHERE class_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "e23cba3b70108c94c03152e31b6e242ca77e54048879f84f96628c078a41c3a0"
+}

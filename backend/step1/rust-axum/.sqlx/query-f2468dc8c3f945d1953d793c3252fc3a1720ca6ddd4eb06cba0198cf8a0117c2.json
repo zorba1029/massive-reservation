@@ -1,0 +1,34 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT id AS `id!: u64`, CAST(status AS CHAR) AS `status!: String` FROM reservations WHERE class_id = ? AND user_id = ? FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | PRIMARY_KEY | UNSIGNED | AUTO_INCREMENT",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status!: String",
+        "type_info": {
+          "type": "VarString",
+          "flags": "",
+          "max_size": 36
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "f2468dc8c3f945d1953d793c3252fc3a1720ca6ddd4eb06cba0198cf8a0117c2"
+}

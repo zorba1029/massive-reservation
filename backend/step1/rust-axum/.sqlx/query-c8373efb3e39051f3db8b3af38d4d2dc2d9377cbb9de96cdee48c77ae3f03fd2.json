@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "INSERT INTO user_round_quota (round_id, user_id, complex_id, reserved_count, max_count) VALUES (?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE reserved_count = reserved_count + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "c8373efb3e39051f3db8b3af38d4d2dc2d9377cbb9de96cdee48c77ae3f03fd2"
+}

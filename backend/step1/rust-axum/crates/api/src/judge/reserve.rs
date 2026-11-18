@@ -1,0 +1,224 @@
+//! 예약 판정 트랜잭션의 한 번의 시도.
+
+use domain::Outcome;
+use sqlx::{MySql, Transaction};
+use uuid::Uuid;
+
+use super::db_error::{DbFailure, classify};
+use super::{Judge, JudgeError, ReserveInput, ReserveResult, Stop, before_commit};
+
+const CK_QUOTA_WITHIN_MAX: &str = "ck_quota_within_max";
+const UQ_EVENTS_IDEM: &str = "uq_events_idem";
+const PRIMARY: &str = "PRIMARY";
+
+type Tx = Transaction<'static, MySql>;
+
+/// 거절: 트랜잭션을 되돌려 아무것도 남기지 않는다.
+async fn reject(tx: Tx, outcome: Outcome) -> Result<ReserveResult, Stop> {
+    tx.rollback().await.map_err(before_commit)?;
+    Ok(ReserveResult::Rejected(outcome))
+}
+
+async fn fail<T>(tx: Tx, err: JudgeError) -> Result<T, Stop> {
+    tx.rollback().await.map_err(before_commit)?;
+    Err(Stop::Fail(err))
+}
+
+pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<ReserveResult, Stop> {
+    let mut tx = judge.begin().await?;
+
+    // 1. 멱등 확인: 같은 키로 이미 기록된 결과가 있으면 그것을 돌려준다.
+    let prior = sqlx::query!(
+        "SELECT class_id AS `class_id!: u64`, CAST(kind AS CHAR) AS `kind!: String` \
+         FROM reservation_events WHERE complex_id = ? AND user_id = ? AND idem_key = ?",
+        input.complex_id,
+        input.user_id,
+        input.idem_key
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(before_commit)?;
+    if let Some(prior) = prior {
+        if prior.class_id != input.class_id || prior.kind != Outcome::Confirmed.as_str() {
+            return fail(tx, JudgeError::IdempotencyKeyReused).await;
+        }
+        let reservation_id = sqlx::query_scalar!(
+            "SELECT id AS `id!: u64` FROM reservations WHERE class_id = ? AND user_id = ?",
+            input.class_id,
+            input.user_id
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(before_commit)?;
+        tx.rollback().await.map_err(before_commit)?;
+        return match reservation_id {
+            Some(reservation_id) => Ok(ReserveResult::Confirmed {
+                reservation_id,
+                replayed: true,
+            }),
+            // 이벤트는 있는데 예약 행이 없다. 정합성이 깨진 상태이므로 성공으로 답하지 않는다.
+            None => Err(Stop::Fail(JudgeError::Unknown)),
+        };
+    }
+
+    // 2. 반과 회차를 확인한다. 오픈 여부는 DB의 시계로 판정한다.
+    let class = sqlx::query!(
+        "SELECT c.complex_id AS `complex_id!: u64`, c.round_id AS `round_id!: u64`, \
+                ro.max_per_user AS `max_per_user!: u32`, \
+                CAST(NOW(6) < ro.open_at AS SIGNED) AS `not_open!: i64`, \
+                CAST(NOW(6) >= ro.close_at AS SIGNED) AS `closed!: i64` \
+         FROM classes c JOIN rounds ro ON ro.id = c.round_id WHERE c.id = ?",
+        input.class_id
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(before_commit)?;
+    let Some(class) = class else {
+        return fail(tx, JudgeError::NotFound).await;
+    };
+    if class.complex_id != input.complex_id {
+        return fail(tx, JudgeError::Forbidden).await;
+    }
+    if class.round_id != input.round_id {
+        return fail(tx, JudgeError::NotFound).await;
+    }
+    if class.not_open != 0 {
+        return reject(tx, Outcome::NotOpen).await;
+    }
+    if class.closed != 0 {
+        return reject(tx, Outcome::Closed).await;
+    }
+
+    // 3. 좌석: 조건부 갱신의 영향 행 수로 판정한다. 이 행 잠금이 같은 반의 요청을 줄 세운다.
+    let seat = sqlx::query!(
+        "UPDATE classes SET reserved = reserved + 1 WHERE id = ? AND reserved < capacity",
+        input.class_id
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(before_commit)?;
+    if seat.rows_affected() == 0 {
+        return reject(tx, Outcome::SoldOut).await;
+    }
+
+    // 4. 예약 행: (반, 사용자)당 한 행. 취소된 행이 있으면 그 행을 다시 확정으로 바꾼다.
+    let event_id = Uuid::now_v7();
+    let existing = sqlx::query!(
+        "SELECT id AS `id!: u64`, CAST(status AS CHAR) AS `status!: String` \
+         FROM reservations WHERE class_id = ? AND user_id = ? FOR UPDATE",
+        input.class_id,
+        input.user_id
+    )
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(before_commit)?;
+    let reservation_id = match existing {
+        Some(row) if row.status == Outcome::Confirmed.as_str() => {
+            return reject(tx, Outcome::Duplicate).await;
+        }
+        Some(row) => {
+            sqlx::query!(
+                "UPDATE reservations SET status = 'CONFIRMED', last_event_id = ? WHERE id = ?",
+                event_id.as_bytes().as_slice(),
+                row.id
+            )
+            .execute(&mut *tx)
+            .await
+            .map_err(before_commit)?;
+            row.id
+        }
+        None => {
+            let inserted = sqlx::query!(
+                "INSERT INTO reservations (complex_id, round_id, class_id, user_id, status, last_event_id) \
+                 VALUES (?, ?, ?, ?, 'CONFIRMED', ?)",
+                input.complex_id,
+                input.round_id,
+                input.class_id,
+                input.user_id,
+                event_id.as_bytes().as_slice()
+            )
+            .execute(&mut *tx)
+            .await;
+            match inserted {
+                Ok(done) => done.last_insert_id(),
+                Err(err) if matches!(classify(&err), DbFailure::Duplicate { .. }) => {
+                    return reject(tx, Outcome::Duplicate).await;
+                }
+                Err(err) => return Err(before_commit(err)),
+            }
+        }
+    };
+
+    // 5. 1인당 상한: DB의 CHECK 제약이 판정한다.
+    let quota = sqlx::query!(
+        "INSERT INTO user_round_quota (round_id, user_id, complex_id, reserved_count, max_count) \
+         VALUES (?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE reserved_count = reserved_count + 1",
+        input.round_id,
+        input.user_id,
+        input.complex_id,
+        class.max_per_user
+    )
+    .execute(&mut *tx)
+    .await;
+    if let Err(err) = quota {
+        return match classify(&err) {
+            DbFailure::CheckViolated { name } if name == CK_QUOTA_WITHIN_MAX => {
+                reject(tx, Outcome::LimitExceeded).await
+            }
+            _ => Err(before_commit(err)),
+        };
+    }
+
+    // 6. 시간 겹침: 사용자의 시간 칸에 대한 유일 제약이 판정한다.
+    let slots = sqlx::query!(
+        "INSERT INTO user_slots (round_id, user_id, slot_id, complex_id, class_id) \
+         SELECT ?, ?, slot_id, ?, class_id FROM class_slots WHERE class_id = ?",
+        input.round_id,
+        input.user_id,
+        input.complex_id,
+        input.class_id
+    )
+    .execute(&mut *tx)
+    .await;
+    if let Err(err) = slots {
+        return match classify(&err) {
+            DbFailure::Duplicate { index } if index == PRIMARY => {
+                reject(tx, Outcome::TimeConflict).await
+            }
+            _ => Err(before_commit(err)),
+        };
+    }
+
+    // 7. 이벤트 기록.
+    let event = sqlx::query!(
+        "INSERT INTO reservation_events (complex_id, round_id, class_id, user_id, event_id, kind, idem_key) \
+         VALUES (?, ?, ?, ?, ?, 'CONFIRMED', ?)",
+        input.complex_id,
+        input.round_id,
+        input.class_id,
+        input.user_id,
+        event_id.as_bytes().as_slice(),
+        input.idem_key
+    )
+    .execute(&mut *tx)
+    .await;
+    if let Err(err) = event {
+        return match classify(&err) {
+            // 같은 멱등 키의 요청이 동시에 들어와 먼저 기록됐다. 되돌리고 처음부터 다시 하면 1번에서 그 결과를 돌려준다.
+            DbFailure::Duplicate { index } if index == UQ_EVENTS_IDEM => {
+                tx.rollback().await.map_err(before_commit)?;
+                Err(Stop::Retry)
+            }
+            _ => Err(before_commit(err)),
+        };
+    }
+
+    // 8. 커밋. 여기서 실패하면 반영 여부를 알 수 없다.
+    tx.commit()
+        .await
+        .map_err(|_| Stop::Fail(JudgeError::Unknown))?;
+    Ok(ReserveResult::Confirmed {
+        reservation_id,
+        replayed: false,
+    })
+}

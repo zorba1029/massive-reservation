@@ -3,6 +3,7 @@
 pub mod auth;
 mod config;
 pub mod error;
+pub mod judge;
 mod metrics;
 mod routes;
 

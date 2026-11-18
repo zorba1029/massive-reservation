@@ -246,7 +246,8 @@ pub async fn wide_pool(pool: &MySqlPool, max: u32) -> MySqlPool {
 
 /// 한 값을 읽는다.
 pub async fn scalar_i64(pool: &MySqlPool, sql: &str) -> i64 {
-    sqlx::query_scalar(sql)
+    // 부호 없는 정수 컬럼도 같은 방식으로 읽을 수 있게 부호 있는 정수로 바꿔 읽는다.
+    sqlx::query_scalar(&format!("SELECT CAST(({sql}) AS SIGNED)"))
         .fetch_one(pool)
         .await
         .unwrap_or_else(|e| panic!("{sql}: {e}"))
