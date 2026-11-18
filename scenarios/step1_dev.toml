@@ -1,0 +1,13 @@
+# 화면과 전체 흐름 확인용. 회차가 항상 열려 있다.
+seed = 42
+complexes = 1
+users_per_complex = 200         # 화면 확인용 작은 단지
+courses_per_complex = 40
+classes_per_complex = 50        # 현실 모양: 50반 × 15명 = 750석
+instructors_per_complex = 20
+class_capacity = 15
+max_per_user = 3
+target_month = "2026-12"
+open_at = "2026-01-01T00:00:00Z"   # 항상 열려 있다
+close_at = "2099-12-31T00:00:00Z"
+password = "test-password"

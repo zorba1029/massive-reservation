@@ -14,7 +14,9 @@ use crate::generate::{Generated, generate};
 const CHUNK_ROWS: usize = 1000;
 
 /// `--reset`이 비우는 테이블 전체.
-const ALL_TABLES: [&str; 11] = [
+const ALL_TABLES: [&str; 13] = [
+    "visits",
+    "notices",
     "user_slots",
     "user_round_quota",
     "reservation_events",
@@ -37,6 +39,7 @@ pub struct SeedSummary {
     pub rounds: u64,
     /// 전체 좌석 수(반 수 × 정원).
     pub seats: u64,
+    pub notices: u64,
 }
 
 #[derive(Debug, Error)]
@@ -88,6 +91,7 @@ pub async fn seed(
         class_slots: data.class_slots.len() as u64,
         rounds: data.rounds.len() as u64,
         seats: data.classes.len() as u64 * u64::from(cfg.class_capacity),
+        notices: data.notices.len() as u64,
     })
 }
 
@@ -142,7 +146,7 @@ async fn insert_all(
 
     for chunk in data.users.chunks(CHUNK_ROWS) {
         let mut qb = QueryBuilder::<MySql>::new(
-            "INSERT INTO users (id, complex_id, login, password_hash, dong, ho, name) ",
+            "INSERT INTO users (id, complex_id, login, password_hash, dong, ho, name, is_admin) ",
         );
         qb.push_values(chunk, |mut b, row| {
             b.push_bind(row.id)
@@ -151,7 +155,20 @@ async fn insert_all(
                 .push_bind(password_hash)
                 .push_bind(&row.dong)
                 .push_bind(&row.ho)
-                .push_bind(&row.name);
+                .push_bind(&row.name)
+                .push_bind(row.is_admin);
+        });
+        qb.build().execute(&mut **tx).await?;
+    }
+
+    for chunk in data.notices.chunks(CHUNK_ROWS) {
+        let mut qb =
+            QueryBuilder::<MySql>::new("INSERT INTO notices (id, complex_id, title, body) ");
+        qb.push_values(chunk, |mut b, row| {
+            b.push_bind(row.id)
+                .push_bind(row.complex_id)
+                .push_bind(&row.name)
+                .push_bind("가상 공지 본문입니다.");
         });
         qb.build().execute(&mut **tx).await?;
     }

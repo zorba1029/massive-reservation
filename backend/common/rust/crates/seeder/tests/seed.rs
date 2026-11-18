@@ -20,6 +20,7 @@ fn config() -> SeedConfig {
         open_at: Utc.with_ymd_and_hms(2026, 11, 24, 0, 0, 0).unwrap(),
         close_at: Utc.with_ymd_and_hms(2026, 11, 30, 14, 59, 59).unwrap(),
         password: "test-password".to_string(),
+        notices_per_complex: 3,
     }
 }
 
@@ -49,7 +50,8 @@ async fn counts_match_config(pool: MySqlPool) {
             classes: 20,
             class_slots: slots_in_db,
             rounds: 2,
-            seats: 300
+            seats: 300,
+            notices: 6
         }
     );
     assert_eq!(count(&pool, "users").await, 200);
@@ -133,6 +135,30 @@ async fn reset_clears_leftover_rows_even_when_complexes_is_empty(pool: MySqlPool
         .unwrap();
     seed(&pool, &config(), true).await.unwrap();
     assert_eq!(count(&pool, "user_slots").await, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn first_user_of_each_complex_is_admin(pool: MySqlPool) {
+    seed(&pool, &config(), false).await.unwrap();
+    let admins: Vec<(String,)> =
+        sqlx::query_as("SELECT login FROM users WHERE is_admin = 1 ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(admins, vec![("c1_u1".to_string(),), ("c2_u1".to_string(),)]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn notices_are_seeded(pool: MySqlPool) {
+    let summary = seed(&pool, &config(), false).await.unwrap();
+    assert_eq!(summary.notices, 6);
+    let per_complex: Vec<(u64, i64)> = sqlx::query_as(
+        "SELECT complex_id, COUNT(*) FROM notices GROUP BY complex_id ORDER BY complex_id",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(per_complex, vec![(1, 3), (2, 3)]);
 }
 
 #[test]

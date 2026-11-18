@@ -24,6 +24,13 @@ pub struct SeedConfig {
     pub close_at: DateTime<Utc>,
     /// 모든 가상 사용자의 비밀번호.
     pub password: String,
+    /// 단지당 공지 수(평소 서비스를 대신하는 기능용).
+    #[serde(default = "default_notices_per_complex")]
+    pub notices_per_complex: u64,
+}
+
+fn default_notices_per_complex() -> u64 {
+    20
 }
 
 #[derive(Debug, Error)]

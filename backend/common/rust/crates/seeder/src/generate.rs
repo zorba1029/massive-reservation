@@ -20,6 +20,8 @@ pub struct UserRow {
     pub dong: String,
     pub ho: String,
     pub name: String,
+    /// 단지의 첫 번째 사용자가 관리자다.
+    pub is_admin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -61,6 +63,8 @@ pub struct Generated {
     pub rounds: Vec<RoundRow>,
     pub classes: Vec<ClassRow>,
     pub class_slots: Vec<ClassSlotRow>,
+    /// 공지. `name`이 제목이다.
+    pub notices: Vec<NamedRow>,
 }
 
 const COURSE_NAMES: [&str; 10] = [
@@ -111,6 +115,7 @@ pub fn generate(cfg: &SeedConfig) -> Result<Generated, ScheduleError> {
                 dong: (101 + (n - 1) / UNITS_PER_DONG).to_string(),
                 ho: (101 + (n - 1) % UNITS_PER_DONG).to_string(),
                 name: format!("입주민 {n}"),
+                is_admin: n == 1,
             });
         }
 
@@ -131,6 +136,15 @@ pub fn generate(cfg: &SeedConfig) -> Result<Generated, ScheduleError> {
                 id: instructor_base + i + 1,
                 complex_id,
                 name: format!("강사 {}", i + 1),
+            });
+        }
+
+        let notice_base = base * cfg.notices_per_complex;
+        for i in 0..cfg.notices_per_complex {
+            out.notices.push(NamedRow {
+                id: notice_base + i + 1,
+                complex_id,
+                name: format!("공지 {}", i + 1),
             });
         }
 

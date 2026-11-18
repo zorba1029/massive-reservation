@@ -172,3 +172,29 @@ async fn every_table_has_complex_id(pool: MySqlPool) {
         vec!["_sqlx_migrations".to_string(), "complexes".to_string()]
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn class_past_midnight_is_rejected(pool: MySqlPool) {
+    base(&pool).await;
+    let err = sqlx::query(
+        "INSERT INTO classes (complex_id, round_id, course_id, instructor_id, days_mask, start_block, block_count, capacity) \
+         VALUES (1, 1, 1, 1, 1, 143, 2, 15)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(mysql_errno(err), CHECK_VIOLATED);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn round_closing_before_open_is_rejected(pool: MySqlPool) {
+    base(&pool).await;
+    let err = sqlx::query(
+        "INSERT INTO rounds (complex_id, target_month, open_at, close_at, max_per_user) \
+         VALUES (1, '2027-01', '2026-12-24 00:00:00', '2026-12-23 00:00:00', 3)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap_err();
+    assert_eq!(mysql_errno(err), CHECK_VIOLATED);
+}
