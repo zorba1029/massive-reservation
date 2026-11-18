@@ -19,6 +19,41 @@ async fn reject(tx: Tx, outcome: Outcome) -> Result<ReserveResult, Stop> {
     Ok(ReserveResult::Rejected(outcome))
 }
 
+/// 좌석이 없거나 이미 예약된 경우의 거절. 다만 같은 멱등 키의 요청이 먼저 확정됐다면 그 확정을 돌려준다.
+///
+/// 같은 키의 요청 둘이 동시에 들어오면, 뒤의 요청은 1번의 멱등 확인을 통과한 뒤(앞의 요청이 아직
+/// 커밋 전이라 보이지 않는다) 반의 행 잠금에서 기다린다. 앞의 요청이 커밋하고 나면 뒤의 요청에게는
+/// "좌석 없음"이나 "이미 예약함"으로 보인다. 그대로 거절하면 성공한 요청과 같은 키인데 실패를
+/// 응답하게 되므로, 되돌린 뒤 새 시점에서 멱등 키를 다시 확인한다.
+async fn reject_unless_replayed(
+    judge: &Judge,
+    tx: Tx,
+    input: &ReserveInput,
+    outcome: Outcome,
+) -> Result<ReserveResult, Stop> {
+    tx.rollback().await.map_err(before_commit)?;
+    let confirmed = sqlx::query_scalar!(
+        "SELECT r.id AS `id!: u64` \
+         FROM reservation_events e \
+         JOIN reservations r ON r.class_id = e.class_id AND r.user_id = e.user_id \
+         WHERE e.complex_id = ? AND e.user_id = ? AND e.idem_key = ? AND e.class_id = ? AND e.kind = 'CONFIRMED'",
+        input.complex_id,
+        input.user_id,
+        input.idem_key,
+        input.class_id
+    )
+    .fetch_optional(&judge.pool)
+    .await
+    .map_err(before_commit)?;
+    Ok(match confirmed {
+        Some(reservation_id) => ReserveResult::Confirmed {
+            reservation_id,
+            replayed: true,
+        },
+        None => ReserveResult::Rejected(outcome),
+    })
+}
+
 async fn fail<T>(tx: Tx, err: JudgeError) -> Result<T, Stop> {
     tx.rollback().await.map_err(before_commit)?;
     Err(Stop::Fail(err))
@@ -98,7 +133,7 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
     .await
     .map_err(before_commit)?;
     if seat.rows_affected() == 0 {
-        return reject(tx, Outcome::SoldOut).await;
+        return reject_unless_replayed(judge, tx, input, Outcome::SoldOut).await;
     }
 
     // 4. 예약 행: (반, 사용자)당 한 행. 취소된 행이 있으면 그 행을 다시 확정으로 바꾼다.
@@ -114,7 +149,7 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
     .map_err(before_commit)?;
     let reservation_id = match existing {
         Some(row) if row.status == Outcome::Confirmed.as_str() => {
-            return reject(tx, Outcome::Duplicate).await;
+            return reject_unless_replayed(judge, tx, input, Outcome::Duplicate).await;
         }
         Some(row) => {
             sqlx::query!(
@@ -142,7 +177,7 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
             match inserted {
                 Ok(done) => done.last_insert_id(),
                 Err(err) if matches!(classify(&err), DbFailure::Duplicate { .. }) => {
-                    return reject(tx, Outcome::Duplicate).await;
+                    return reject_unless_replayed(judge, tx, input, Outcome::Duplicate).await;
                 }
                 Err(err) => return Err(before_commit(err)),
             }

@@ -1,0 +1,24 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT r.id AS `id!: u64` FROM reservation_events e JOIN reservations r ON r.class_id = e.class_id AND r.user_id = e.user_id WHERE e.complex_id = ? AND e.user_id = ? AND e.idem_key = ? AND e.class_id = ? AND e.kind = 'CONFIRMED'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | PRIMARY_KEY | UNSIGNED | AUTO_INCREMENT",
+          "max_size": 20
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2259402caa8356e0852c66bf0a5695e3c420796fd2880aa5e8a6622e9b730908"
+}
