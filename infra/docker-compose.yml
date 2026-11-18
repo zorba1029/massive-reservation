@@ -21,6 +21,30 @@ services:
     profiles: [tools]
     working_dir: /workspace/backend
 
+  # 현재 step의 예약 API. STEP 환경 변수로 대상 step을 고른다.
+  api:
+    <<: *dev
+    working_dir: /workspace/backend/${STEP:-step1}/rust-axum
+    # 빌드한 뒤 실행 파일로 교체(exec)해서 종료 신호가 서버에 직접 전달되게 한다.
+    command: sh -c "cargo build --release -p api && exec /cargo-target/release/api"
+    environment:
+      <<: *dev-env
+      API_ADDR: 0.0.0.0:8080
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-50}
+    ports:
+      - "${API_HOST_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 2s
+      timeout: 2s
+      retries: 5
+      # 첫 릴리스 빌드 시간을 기다린다.
+      start_period: 300s
+    stop_grace_period: 15s
+
   mysql:
     image: mysql:8.4
     command:
