@@ -42,7 +42,7 @@ massive-reservation/
 - **완료된 step의 코드는 고치지 않는다.** 버그를 발견하면 보고서에 기록하고, 측정 결과에 영향을 주는 경우에만 고친 뒤 다시 측정한다. 개선은 다음 step 폴더에서 한다.
 - **정합성 검증 도구는 step마다 복사되지만 검사 항목은 같아야 한다.** 스키마가 달라져 구현이 바뀌더라도, 검사 이름과 뜻(정원, 중복, 상한, 시간 겹침, 이벤트 기록 일치 등)은 유지한다. 검사를 빼면 step 간 비교가 무너진다.
 - **한 step 안의 구성 비교(step 1의 L0~L5)는 폴더를 나누지 않고 설정으로 켜고 끈다.**
-- **step 폴더를 추가하거나 Cargo 워크스페이스를 옮기면 편집기 설정도 고친다.** rust-analyzer는 깊은 곳의 `Cargo.toml`을 스스로 찾지 못하므로 `.vscode/settings.json`과 `.zed/settings.json`의 `linkedProjects`에 경로를 적어 둔다(RustRover는 Cargo 도구 창에서 프로젝트를 연결한다). 편집기 분석은 DB 없이 `.sqlx/` 오프라인 데이터로 돈다(`SQLX_OFFLINE=true`).
+- **step 폴더를 추가하거나 Cargo 워크스페이스를 옮기면 편집기 설정도 고친다.** rust-analyzer는 깊은 곳의 `Cargo.toml`을 스스로 찾지 못하므로 `.vscode/settings.json`의 `linkedProjects`에 경로를 적어 둔다(RustRover는 Cargo 도구 창에서 프로젝트를 연결한다). 편집기 분석은 DB 없이 `.sqlx/` 오프라인 데이터로 돈다(`SQLX_OFFLINE=true`).
 
 ## 문서 지도
 
