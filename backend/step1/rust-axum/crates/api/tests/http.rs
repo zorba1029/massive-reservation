@@ -28,7 +28,7 @@ async fn get(app: &Router, path: &str) -> (StatusCode, String) {
     .await
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn healthz_ok(pool: MySqlPool) {
     let app = app(pool);
     let (status, body) = get(&app, "/healthz").await;
@@ -36,7 +36,7 @@ async fn healthz_ok(pool: MySqlPool) {
     assert_eq!(body, r#"{"status":"ok"}"#);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn time_is_close_to_now(pool: MySqlPool) {
     let app = app(pool);
     let (status, body) = get(&app, "/api/v1/time").await;
@@ -53,7 +53,7 @@ async fn time_is_close_to_now(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn metrics_exposes_request_counter(pool: MySqlPool) {
     let app = app(pool);
     get(&app, "/healthz").await;
@@ -82,7 +82,7 @@ async fn metrics_exposes_request_counter(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn unknown_path_uses_unmatched_label(pool: MySqlPool) {
     let app = app(pool);
     let (status, _) = get(&app, "/nope/123").await;
@@ -92,7 +92,7 @@ async fn unknown_path_uses_unmatched_label(pool: MySqlPool) {
     assert!(!body.contains("/nope/123"), "{body}");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn traffic_label_comes_from_header_and_unknown_values_become_other(pool: MySqlPool) {
     let app = app(pool);
     for kind in ["background", "browse", "reserve", "made-up-value"] {
@@ -113,7 +113,7 @@ async fn traffic_label_comes_from_header_and_unknown_values_become_other(pool: M
     assert!(!body.contains("made-up-value"), "{body}");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn healthz_degraded_when_db_down(pool: MySqlPool) {
     let app = app(pool.clone());
     pool.close().await;

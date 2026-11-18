@@ -79,7 +79,7 @@ async fn confirmed_rows(pool: &MySqlPool, class_id: u64) -> i64 {
     .await
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn last_seat_goes_to_exactly_one_of_many(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -95,7 +95,7 @@ async fn last_seat_goes_to_exactly_one_of_many(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn same_user_concurrent_requests_confirm_once(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -110,7 +110,7 @@ async fn same_user_concurrent_requests_confirm_once(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn same_key_concurrent_requests_share_one_reservation(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -139,7 +139,7 @@ async fn same_key_concurrent_requests_share_one_reservation(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn same_key_on_the_last_seat_is_never_told_sold_out(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -160,7 +160,7 @@ async fn same_key_on_the_last_seat_is_never_told_sold_out(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn limit_holds_under_concurrency(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -190,7 +190,7 @@ async fn limit_holds_under_concurrency(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn time_conflict_holds_under_concurrency(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -215,7 +215,7 @@ async fn time_conflict_holds_under_concurrency(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancel_racing_with_reserve_never_loses_or_duplicates_a_seat(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -284,7 +284,7 @@ impl Lcg {
     }
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn random_storm_keeps_invariants(pool: MySqlPool) {
     const OPERATIONS: u64 = 600;
     const BATCH: u64 = 20;
@@ -384,7 +384,7 @@ async fn let_requests_queue() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn same_key_requests_that_both_passed_the_idempotency_check_share_one_reservation(
     pool: MySqlPool,
 ) {
@@ -414,7 +414,7 @@ async fn same_key_requests_that_both_passed_the_idempotency_check_share_one_rese
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn round_closing_while_waiting_for_the_seat_lock_is_closed(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -442,7 +442,7 @@ async fn round_closing_while_waiting_for_the_seat_lock_is_closed(pool: MySqlPool
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn different_classes_do_not_deadlock_each_other(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -488,7 +488,7 @@ async fn different_classes_do_not_deadlock_each_other(pool: MySqlPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn concurrent_cancels_return_the_seat_once(pool: MySqlPool) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;

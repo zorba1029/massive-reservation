@@ -58,7 +58,7 @@ async fn reserved(pool: &MySqlPool, class_id: u64) -> i64 {
     .await
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancel_returns_the_seat_and_clears_everything(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirm(&pool, ids::user(2), ids::A, "r1").await;
@@ -104,7 +104,7 @@ async fn cancel_returns_the_seat_and_clears_everything(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancelling_twice_is_idempotent(pool: MySqlPool) {
     seed_small(&pool).await;
     // 다른 사용자의 확정이 하나 있어야 좌석이 두 번 반환됐는지 드러난다.
@@ -131,7 +131,7 @@ async fn cancelling_twice_is_idempotent(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn can_reserve_again_after_cancel(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirm(&pool, ids::user(2), ids::A, "r1").await;
@@ -154,7 +154,7 @@ async fn can_reserve_again_after_cancel(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn seat_freed_by_cancel_goes_to_another_user(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirm(&pool, ids::user(2), ids::F, "r1").await;
@@ -169,7 +169,7 @@ async fn seat_freed_by_cancel_goes_to_another_user(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancel_frees_the_time_slots(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirm(&pool, ids::user(2), ids::A, "r1").await;
@@ -179,7 +179,7 @@ async fn cancel_frees_the_time_slots(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancel_keeps_slots_of_other_classes(pool: MySqlPool) {
     seed_small(&pool).await;
     let a = confirm(&pool, ids::user(2), ids::A, "r1").await;
@@ -204,7 +204,7 @@ async fn cancel_keeps_slots_of_other_classes(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cannot_cancel_someone_elses_reservation(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirm(&pool, ids::user(2), ids::A, "r1").await;
@@ -221,7 +221,7 @@ async fn cannot_cancel_someone_elses_reservation(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancel_after_close_is_rejected(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirm(&pool, ids::user(2), ids::A, "r1").await;
@@ -237,14 +237,14 @@ async fn cancel_after_close_is_rejected(pool: MySqlPool) {
     assert_eq!(reserved(&pool, ids::A).await, 1);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn unknown_reservation_is_not_found(pool: MySqlPool) {
     seed_small(&pool).await;
     let result = cancel(&pool, ids::user(2), 9999, "c1").await;
     assert!(matches!(result, Err(JudgeError::NotFound)), "{result:?}");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn reserve_key_cannot_be_reused_for_cancel(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirm(&pool, ids::user(2), ids::A, "r1").await;
@@ -256,7 +256,7 @@ async fn reserve_key_cannot_be_reused_for_cancel(pool: MySqlPool) {
     assert_eq!(reserved(&pool, ids::A).await, 1);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancel_key_is_not_replayed_after_reserving_again(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirm(&pool, ids::user(2), ids::A, "r1").await;

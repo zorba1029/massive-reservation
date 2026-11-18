@@ -38,7 +38,7 @@ async fn class_shapes(pool: &MySqlPool) -> Vec<(u8, u8, u8, u32)> {
         .unwrap()
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn counts_match_config(pool: MySqlPool) {
     let summary = seed(&pool, &config(), false).await.unwrap();
     let slots_in_db = count(&pool, "class_slots").await as u64;
@@ -83,7 +83,7 @@ async fn counts_match_config(pool: MySqlPool) {
     assert_eq!(courses_without_class, 0);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn same_seed_same_data(pool: MySqlPool) {
     seed(&pool, &config(), false).await.unwrap();
     let first = class_shapes(&pool).await;
@@ -93,7 +93,7 @@ async fn same_seed_same_data(pool: MySqlPool) {
     assert_eq!(first, second);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn refuses_non_empty_db(pool: MySqlPool) {
     seed(&pool, &config(), false).await.unwrap();
     let before = count(&pool, "users").await;
@@ -102,7 +102,7 @@ async fn refuses_non_empty_db(pool: MySqlPool) {
     assert_eq!(count(&pool, "users").await, before);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn all_users_can_be_found_by_login_rule(pool: MySqlPool) {
     seed(&pool, &config(), false).await.unwrap();
     for complex in 1..=2u64 {
@@ -126,7 +126,7 @@ async fn all_users_can_be_found_by_login_rule(pool: MySqlPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn reset_clears_leftover_rows_even_when_complexes_is_empty(pool: MySqlPool) {
     // 단지는 없는데 다른 테이블에 행이 남은 상태.
     sqlx::query("INSERT INTO user_slots (round_id, user_id, slot_id, complex_id, class_id) VALUES (1, 1, 1, 1, 1)")
@@ -137,7 +137,7 @@ async fn reset_clears_leftover_rows_even_when_complexes_is_empty(pool: MySqlPool
     assert_eq!(count(&pool, "user_slots").await, 0);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn first_user_of_each_complex_is_admin(pool: MySqlPool) {
     seed(&pool, &config(), false).await.unwrap();
     let admins: Vec<(String,)> =
@@ -148,7 +148,7 @@ async fn first_user_of_each_complex_is_admin(pool: MySqlPool) {
     assert_eq!(admins, vec![("c1_u1".to_string(),), ("c2_u1".to_string(),)]);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn notices_are_seeded(pool: MySqlPool) {
     let summary = seed(&pool, &config(), false).await.unwrap();
     assert_eq!(summary.notices, 6);

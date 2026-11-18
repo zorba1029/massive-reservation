@@ -9,7 +9,7 @@ use common::{app, call, get, ids, seed_small, token_for};
 use sqlx::MySqlPool;
 use tower::ServiceExt;
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn current_round_belongs_to_my_complex(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -40,7 +40,7 @@ async fn current_round_belongs_to_my_complex(pool: MySqlPool) {
     assert_eq!(other["round_id"], ids::ROUND_2);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn classes_lists_my_complex_only(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -68,7 +68,7 @@ async fn classes_lists_my_complex_only(pool: MySqlPool) {
     assert_eq!(classes[0]["capacity"], 2);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn round_of_another_complex_is_403(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -83,7 +83,7 @@ async fn round_of_another_complex_is_403(pool: MySqlPool) {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn availability_reflects_reservations(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -102,7 +102,7 @@ async fn availability_reflects_reservations(pool: MySqlPool) {
     assert_eq!(classes[5]["remaining"], 1);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cors_preflight_allows_configured_origin_only(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -162,7 +162,7 @@ async fn cors_preflight_allows_configured_origin_only(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn unmatched_route_uses_other_as_method_label(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -181,7 +181,7 @@ async fn unmatched_route_uses_other_as_method_label(pool: MySqlPool) {
     assert!(!text.contains("PROPFIND"), "{text}");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn exhausted_pool_on_a_read_path_is_busy_not_500(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());

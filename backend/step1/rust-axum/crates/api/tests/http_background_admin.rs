@@ -10,7 +10,7 @@ use sqlx::MySqlPool;
 
 const HOUR_MS: u64 = 3_600_000;
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn notices_are_limited_to_my_complex(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -29,7 +29,7 @@ async fn notices_are_limited_to_my_complex(pool: MySqlPool) {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn bg_me_returns_my_profile(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -48,7 +48,7 @@ async fn bg_me_returns_my_profile(pool: MySqlPool) {
     assert!(json.get("password_hash").is_none());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn visit_is_recorded(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());
@@ -74,7 +74,7 @@ async fn visit_is_recorded(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn status_requires_admin(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -104,7 +104,7 @@ async fn status_requires_admin(pool: MySqlPool) {
     assert_eq!(classes[0]["course_name"], "요가");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn status_of_another_complex_is_403(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -124,7 +124,7 @@ async fn status_of_another_complex_is_403(pool: MySqlPool) {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn schedule_change_takes_effect_on_judging(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -160,7 +160,7 @@ async fn schedule_change_takes_effect_on_judging(pool: MySqlPool) {
     assert_eq!(status, StatusCode::CREATED, "{json}");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn schedule_rejects_bad_input_and_non_admin(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());
@@ -209,7 +209,7 @@ async fn schedule_rejects_bad_input_and_non_admin(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn schedule_rejects_times_out_of_range(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);

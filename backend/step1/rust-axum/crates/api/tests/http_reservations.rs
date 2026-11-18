@@ -34,7 +34,7 @@ async fn cancel(
     call(app, Method::DELETE, &path, Some(token), Some(key), None).await
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn reserve_returns_201_then_200_on_replay(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());
@@ -55,7 +55,7 @@ async fn reserve_returns_201_then_200_on_replay(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn rejections_are_409_with_code(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -79,7 +79,7 @@ async fn rejections_are_409_with_code(pool: MySqlPool) {
     assert_eq!(json["code"], "DUPLICATE");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn missing_or_malformed_idempotency_key_is_400(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());
@@ -112,7 +112,7 @@ async fn missing_or_malformed_idempotency_key_is_400(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn key_reuse_for_another_class_is_422(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());
@@ -127,7 +127,7 @@ async fn key_reuse_for_another_class_is_422(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn class_of_another_complex_is_403(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());
@@ -142,7 +142,7 @@ async fn class_of_another_complex_is_403(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn unknown_class_is_404(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -160,7 +160,7 @@ async fn unknown_class_is_404(pool: MySqlPool) {
     assert_eq!(json["code"], "NOT_FOUND");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn non_numeric_or_overflowing_path_is_400_not_500(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -186,7 +186,7 @@ async fn non_numeric_or_overflowing_path_is_400_not_500(pool: MySqlPool) {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancel_returns_200_and_is_idempotent(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());
@@ -211,7 +211,7 @@ async fn cancel_returns_200_and_is_idempotent(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cannot_cancel_someone_elses_reservation_403(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool.clone());
@@ -230,7 +230,7 @@ async fn cannot_cancel_someone_elses_reservation_403(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn my_reservations_lists_only_confirmed(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -254,7 +254,7 @@ async fn my_reservations_lists_only_confirmed(pool: MySqlPool) {
     assert_eq!(list[0]["days_mask"], 1);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn reservation_endpoints_require_token(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -273,7 +273,7 @@ async fn reservation_endpoints_require_token(pool: MySqlPool) {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn outcome_counter_increments(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);

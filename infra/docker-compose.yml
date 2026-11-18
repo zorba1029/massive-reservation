@@ -1,9 +1,13 @@
-name: massive-reservation
-
+# 개발 환경 전체. 호스트에는 Docker, make, git만 필요하다.
+#
+# step마다 독립된 환경이다: 프로젝트 이름, DB 데이터, 호스트 포트가 step별로 다르다.
+# 그래서 여러 step을 나란히 띄워 같은 부하로 비교할 수 있다.
+# STEP과 포트 값은 Makefile이 정해서 넘긴다. 이 파일을 직접 쓸 때는 STEP을 지정한다(기본 step1).
+#
 # 호스트에 여는 포트는 모두 이 컴퓨터(127.0.0.1)에서만 접속할 수 있다.
 # 개발용 서명 키와 비밀번호가 들어 있으므로 다른 기기에서 접속할 수 없게 둔다.
+name: massive-reservation-${STEP:-step1}
 
-# 개발 환경 전체. 호스트에는 Docker, make, git만 필요하다.
 x-dev: &dev
   build:
     context: ./docker
@@ -24,7 +28,7 @@ services:
     profiles: [tools]
     working_dir: /workspace/backend
 
-  # 현재 step의 예약 API. STEP 환경 변수로 대상 step을 고른다.
+  # 이 step의 예약 API.
   api:
     <<: *dev
     working_dir: /workspace/backend/${STEP:-step1}/rust-axum
@@ -33,10 +37,10 @@ services:
     environment:
       <<: *dev-env
       API_ADDR: 0.0.0.0:8080
+      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-50}
       # 개발용 서명 키. 운영에서는 비밀 저장소에서 주입한다.
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
-      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:3000}
-      DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-50}
+      CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:${WEB_HOST_PORT:-3000}}
     ports:
       - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
     depends_on:
@@ -87,12 +91,13 @@ services:
     ports:
       - "127.0.0.1:${MYSQL_HOST_PORT:-3306}:3306"
     volumes:
-      - mysql-data:/var/lib/mysql
+      # DB 데이터는 프로젝트 폴더 안에 step별로 둔다(data/<step>/mysql). git에는 넣지 않는다.
+      - ../data/${STEP:-step1}/mysql:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
       interval: 2s
       timeout: 2s
-      retries: 30
+      retries: 60
 
   mysqld-exporter:
     image: prom/mysqld-exporter
@@ -124,8 +129,11 @@ services:
     depends_on:
       - prometheus
 
+# 빌드 캐시와 화면의 의존성은 모든 step이 함께 쓴다(이름을 고정해 step마다 다시 받지 않게 한다).
 volumes:
-  web-node-modules:
   cargo-registry:
+    name: massive-reservation_cargo-registry
   cargo-target:
-  mysql-data:
+    name: massive-reservation_cargo-target
+  web-node-modules:
+    name: massive-reservation_web-node-modules

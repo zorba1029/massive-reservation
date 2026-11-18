@@ -8,7 +8,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-domain = { path = "../domain" }
+domain = { path = "../../../../common/rust/crates/domain" }
 sqlx = { version = "0.8", default-features = false, features = ["mysql", "runtime-tokio", "tls-rustls", "chrono", "macros", "migrate"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 serde = { version = "1", features = ["derive"] }

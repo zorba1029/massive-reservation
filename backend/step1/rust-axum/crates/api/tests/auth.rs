@@ -8,7 +8,7 @@ use common::{JWT_SECRET, PASSWORD, app, call, get, login, seed_small};
 use serde_json::json;
 use sqlx::MySqlPool;
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn login_returns_token_and_identity(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -30,7 +30,7 @@ async fn login_returns_token_and_identity(pool: MySqlPool) {
     assert_eq!(json["name"], "입주민 2");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn first_user_is_admin(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -47,7 +47,7 @@ async fn first_user_is_admin(pool: MySqlPool) {
     assert_eq!(json["is_admin"], true);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn wrong_password_and_unknown_user_get_the_same_401(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -76,7 +76,7 @@ async fn wrong_password_and_unknown_user_get_the_same_401(pool: MySqlPool) {
     assert_eq!(first.1["code"], "UNAUTHORIZED");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn malformed_login_body_is_400(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -93,7 +93,7 @@ async fn malformed_login_body_is_400(pool: MySqlPool) {
     assert_eq!(json["code"], "BAD_REQUEST");
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn protected_route_requires_token(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -106,7 +106,7 @@ async fn protected_route_requires_token(pool: MySqlPool) {
     assert_eq!(status, StatusCode::OK);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn tampered_token_is_rejected(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -129,7 +129,7 @@ async fn tampered_token_is_rejected(pool: MySqlPool) {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn expired_token_is_rejected(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -140,7 +140,7 @@ async fn expired_token_is_rejected(pool: MySqlPool) {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn many_concurrent_logins_all_succeed(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);
@@ -157,7 +157,7 @@ async fn many_concurrent_logins_all_succeed(pool: MySqlPool) {
     assert_eq!(tokens, 24);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn unsigned_and_non_expiring_tokens_are_rejected(pool: MySqlPool) {
     seed_small(&pool).await;
     let app = app(pool);

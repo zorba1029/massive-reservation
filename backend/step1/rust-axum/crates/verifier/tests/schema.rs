@@ -79,7 +79,7 @@ async fn insert_event(
     .map(|_| ())
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn duplicate_reservation_is_rejected(pool: MySqlPool) {
     let class_id = base(&pool).await;
     insert_reservation(&pool, class_id, 7).await.unwrap();
@@ -87,7 +87,7 @@ async fn duplicate_reservation_is_rejected(pool: MySqlPool) {
     assert_eq!(mysql_errno(err), DUPLICATE);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn duplicate_event_id_is_rejected(pool: MySqlPool) {
     base(&pool).await;
     insert_event(&pool, [1; 16], 7, None).await.unwrap();
@@ -95,7 +95,7 @@ async fn duplicate_event_id_is_rejected(pool: MySqlPool) {
     assert_eq!(mysql_errno(err), DUPLICATE);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn duplicate_idem_key_is_rejected(pool: MySqlPool) {
     base(&pool).await;
     insert_event(&pool, [1; 16], 7, Some("k1")).await.unwrap();
@@ -105,14 +105,14 @@ async fn duplicate_idem_key_is_rejected(pool: MySqlPool) {
     assert_eq!(mysql_errno(err), DUPLICATE);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn null_idem_key_is_allowed_many_times(pool: MySqlPool) {
     base(&pool).await;
     insert_event(&pool, [1; 16], 7, None).await.unwrap();
     insert_event(&pool, [2; 16], 7, None).await.unwrap();
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn overlapping_user_slot_is_rejected(pool: MySqlPool) {
     base(&pool).await;
     let insert = "INSERT INTO user_slots (round_id, user_id, slot_id, complex_id, class_id) VALUES (1, 7, 60, 1, ?)";
@@ -125,7 +125,7 @@ async fn overlapping_user_slot_is_rejected(pool: MySqlPool) {
     assert_eq!(mysql_errno(err), DUPLICATE);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn reserved_cannot_exceed_capacity(pool: MySqlPool) {
     let class_id = base(&pool).await;
     let err = sqlx::query("UPDATE classes SET reserved = 16 WHERE id = ?")
@@ -136,7 +136,7 @@ async fn reserved_cannot_exceed_capacity(pool: MySqlPool) {
     assert_eq!(mysql_errno(err), CHECK_VIOLATED);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn quota_cannot_exceed_max(pool: MySqlPool) {
     base(&pool).await;
     sqlx::query(
@@ -154,7 +154,7 @@ async fn quota_cannot_exceed_max(pool: MySqlPool) {
     assert_eq!(mysql_errno(err), CHECK_VIOLATED);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn every_table_has_complex_id(pool: MySqlPool) {
     let without: Vec<String> = sqlx::query_scalar(
         "SELECT CAST(t.table_name AS CHAR) FROM information_schema.tables t \
@@ -173,7 +173,7 @@ async fn every_table_has_complex_id(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn class_past_midnight_is_rejected(pool: MySqlPool) {
     base(&pool).await;
     let err = sqlx::query(
@@ -186,7 +186,7 @@ async fn class_past_midnight_is_rejected(pool: MySqlPool) {
     assert_eq!(mysql_errno(err), CHECK_VIOLATED);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn round_closing_before_open_is_rejected(pool: MySqlPool) {
     base(&pool).await;
     let err = sqlx::query(

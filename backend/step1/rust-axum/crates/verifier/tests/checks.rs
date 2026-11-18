@@ -193,7 +193,7 @@ fn success_file(lines: &[&str]) -> tempfile::NamedTempFile {
     file
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn clean_db_has_no_violations(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -205,7 +205,7 @@ async fn clean_db_has_no_violations(pool: MySqlPool) {
     assert_eq!(report.client_successes, None);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_capacity_exceeded(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -233,7 +233,7 @@ async fn detects_capacity_exceeded(pool: MySqlPool) {
     assert_eq!(violation.complex_id, 1);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancelled_rows_are_not_counted(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -244,7 +244,7 @@ async fn cancelled_rows_are_not_counted(pool: MySqlPool) {
     assert_eq!(report.confirmed_total, 2);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_user_limit_exceeded(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -261,7 +261,7 @@ async fn detects_user_limit_exceeded(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_time_conflict(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -275,7 +275,7 @@ async fn detects_time_conflict(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_cross_complex(pool: MySqlPool) {
     fixture(&pool).await;
     // 단지 1의 사용자가 단지 2의 반을 예약했다.
@@ -289,7 +289,7 @@ async fn detects_cross_complex(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_lost_confirmation(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -309,7 +309,7 @@ async fn detects_lost_confirmation(pool: MySqlPool) {
     assert_eq!(report.client_successes, Some(3));
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn cancelled_reservation_counts_as_lost_confirmation(pool: MySqlPool) {
     fixture(&pool).await;
     raw_reservation(&pool, 1, Ids::A, Ids::U1, "CANCELLED").await;
@@ -323,7 +323,7 @@ async fn cancelled_reservation_counts_as_lost_confirmation(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_event_log_mismatch(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -338,7 +338,7 @@ async fn detects_event_log_mismatch(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_confirmed_event_without_reservation_row(pool: MySqlPool) {
     fixture(&pool).await;
     // 이벤트는 기록됐는데 예약 행이 없다.
@@ -352,7 +352,7 @@ async fn detects_confirmed_event_without_reservation_row(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_last_event_id_pointing_elsewhere(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -366,7 +366,7 @@ async fn detects_last_event_id_pointing_elsewhere(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_reservation_in_wrong_round(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::A, Ids::U1).await;
@@ -385,7 +385,7 @@ async fn detects_reservation_in_wrong_round(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_reservation_for_missing_class_or_user(pool: MySqlPool) {
     fixture(&pool).await;
     exec(
@@ -403,7 +403,7 @@ async fn detects_reservation_for_missing_class_or_user(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_user_slot_left_behind_after_cancel(pool: MySqlPool) {
     fixture(&pool).await;
     raw_reservation(&pool, 1, Ids::C, Ids::U1, "CANCELLED").await;
@@ -418,7 +418,7 @@ async fn detects_user_slot_left_behind_after_cancel(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn detects_confirmed_reservation_without_user_slots(pool: MySqlPool) {
     fixture(&pool).await;
     confirm(&pool, Ids::C, Ids::U1).await;
@@ -432,7 +432,7 @@ async fn detects_confirmed_reservation_without_user_slots(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn counts_revoked(pool: MySqlPool) {
     fixture(&pool).await;
     raw_reservation(&pool, 1, Ids::A, Ids::U1, "REVOKED").await;
@@ -441,7 +441,7 @@ async fn counts_revoked(pool: MySqlPool) {
     assert!(report.violations.is_empty(), "{:?}", report.violations);
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn missing_success_file_is_an_input_error(pool: MySqlPool) {
     fixture(&pool).await;
     let path = PathBuf::from("/nonexistent/successes.jsonl");
@@ -449,7 +449,7 @@ async fn missing_success_file_is_an_input_error(pool: MySqlPool) {
     assert!(matches!(err, VerifyError::SuccessFileMissing(p) if p == path));
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn empty_success_file_is_an_input_error(pool: MySqlPool) {
     fixture(&pool).await;
     let file = success_file(&[]);
@@ -457,7 +457,7 @@ async fn empty_success_file_is_an_input_error(pool: MySqlPool) {
     assert!(matches!(err, VerifyError::SuccessFileEmpty(_)), "{err:?}");
 }
 
-#[sqlx::test(migrations = "../../migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn malformed_success_line_is_an_input_error(pool: MySqlPool) {
     fixture(&pool).await;
     let file = success_file(&[r#"{"class_id": 1, "user_id": 1}"#, "not json"]);

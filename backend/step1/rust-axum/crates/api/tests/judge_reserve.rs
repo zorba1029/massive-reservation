@@ -59,7 +59,7 @@ fn assert_rejected(result: Result<ReserveResult, JudgeError>, expected: Outcome)
     }
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn confirms_and_records_everything(pool: MySqlPool) {
     seed_small(&pool).await;
     let result = reserve(&pool, ids::user(2), ids::A, "k1").await;
@@ -118,7 +118,7 @@ async fn confirms_and_records_everything(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn sold_out_when_full(pool: MySqlPool) {
     seed_small(&pool).await;
     confirmed_id(reserve(&pool, ids::user(2), ids::F, "k1").await);
@@ -134,7 +134,7 @@ async fn sold_out_when_full(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn duplicate_when_already_confirmed(pool: MySqlPool) {
     seed_small(&pool).await;
     confirmed_id(reserve(&pool, ids::user(2), ids::A, "k1").await);
@@ -146,7 +146,7 @@ async fn duplicate_when_already_confirmed(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn limit_exceeded_on_fourth_class(pool: MySqlPool) {
     seed_small(&pool).await;
     for (class, key) in [(ids::C, "k1"), (ids::D, "k2"), (ids::E, "k3")] {
@@ -168,7 +168,7 @@ async fn limit_exceeded_on_fourth_class(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn time_conflict_on_overlapping_class(pool: MySqlPool) {
     seed_small(&pool).await;
     confirmed_id(reserve(&pool, ids::user(2), ids::A, "k1").await);
@@ -188,7 +188,7 @@ async fn time_conflict_on_overlapping_class(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn not_open_before_open_time(pool: MySqlPool) {
     seed_small(&pool).await;
     sqlx::query("UPDATE rounds SET open_at = NOW(6) + INTERVAL 1 HOUR WHERE id = 1")
@@ -202,7 +202,7 @@ async fn not_open_before_open_time(pool: MySqlPool) {
     assert_eq!(reserved(&pool, ids::A).await, 0);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn closed_after_close_time(pool: MySqlPool) {
     seed_small(&pool).await;
     sqlx::query("UPDATE rounds SET open_at = NOW(6) - INTERVAL 2 DAY, close_at = NOW(6) - INTERVAL 1 SECOND WHERE id = 1")
@@ -216,7 +216,7 @@ async fn closed_after_close_time(pool: MySqlPool) {
     assert_eq!(reserved(&pool, ids::A).await, 0);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn same_key_replays_the_confirmation(pool: MySqlPool) {
     seed_small(&pool).await;
     let first = confirmed_id(reserve(&pool, ids::user(2), ids::A, "k1").await);
@@ -238,7 +238,7 @@ async fn same_key_replays_the_confirmation(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn same_key_for_another_class_is_rejected(pool: MySqlPool) {
     seed_small(&pool).await;
     confirmed_id(reserve(&pool, ids::user(2), ids::A, "k1").await);
@@ -251,7 +251,7 @@ async fn same_key_for_another_class_is_rejected(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn same_key_from_another_user_is_independent(pool: MySqlPool) {
     seed_small(&pool).await;
     confirmed_id(reserve(&pool, ids::user(2), ids::A, "k1").await);
@@ -269,7 +269,7 @@ async fn same_key_from_another_user_is_independent(pool: MySqlPool) {
     assert_eq!(reserved(&pool, ids::A).await, 2);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn unknown_class_is_not_found(pool: MySqlPool) {
     seed_small(&pool).await;
     let result = judge(&pool)
@@ -296,7 +296,7 @@ async fn unknown_class_is_not_found(pool: MySqlPool) {
     assert_eq!(reserved(&pool, ids::A).await, 0);
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn class_of_another_complex_is_forbidden(pool: MySqlPool) {
     seed_small(&pool).await;
     // 단지 1의 사용자가 단지 2의 반을 예약하려 한다.
@@ -317,7 +317,7 @@ async fn class_of_another_complex_is_forbidden(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn classifies_duplicate_and_check_violations(pool: MySqlPool) {
     seed_small(&pool).await;
     let insert = "INSERT INTO reservations (complex_id, round_id, class_id, user_id, status, last_event_id) \
@@ -356,7 +356,7 @@ async fn classifies_duplicate_and_check_violations(pool: MySqlPool) {
     );
 }
 
-#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+#[sqlx::test(migrations = "../../../migrations")]
 async fn reserve_key_is_not_replayed_after_the_reservation_was_cancelled(pool: MySqlPool) {
     seed_small(&pool).await;
     let id = confirmed_id(reserve(&pool, ids::user(2), ids::A, "k1").await);
