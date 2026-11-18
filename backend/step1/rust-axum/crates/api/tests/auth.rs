@@ -139,3 +139,34 @@ async fn expired_token_is_rejected(pool: MySqlPool) {
     let (status, _) = get(&app, "/api/v1/me/reservations", Some(&expired)).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn many_concurrent_logins_all_succeed(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let app = app(pool);
+    let mut set = tokio::task::JoinSet::new();
+    for n in 1..=24 {
+        let app = app.clone();
+        set.spawn(async move { login(&app, &format!("c1_u{n}")).await });
+    }
+    let mut tokens = 0;
+    while let Some(joined) = set.join_next().await {
+        assert!(!joined.unwrap().is_empty());
+        tokens += 1;
+    }
+    assert_eq!(tokens, 24);
+}
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn unsigned_and_non_expiring_tokens_are_rejected(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let app = app(pool);
+    // {"alg":"none","typ":"JWT"} . {"sub":2,"cid":1,"adm":true,"exp":9999999999} . (서명 없음)
+    let unsigned = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOjIsImNpZCI6MSwiYWRtIjp0cnVlLCJleHAiOjk5OTk5OTk5OTl9.";
+    let (status, _) = get(&app, "/api/v1/me/reservations", Some(unsigned)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    for garbage in ["", "abc", "a.b.c", "Bearer x"] {
+        let (status, _) = get(&app, "/api/v1/me/reservations", Some(garbage)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{garbage:?}");
+    }
+}

@@ -14,8 +14,9 @@ import {
   type ClassInfo,
   type Round,
 } from "@/lib/api";
-import { formatDays, formatTime } from "@/lib/schedule";
+import { clockOffsetMs as computeClockOffsetMs, formatDays, formatTime } from "@/lib/schedule";
 import type { Session } from "@/lib/session";
+import { signOut } from "@/lib/useSession";
 
 /** 잔여석을 다시 읽는 간격. */
 const AVAILABILITY_REFRESH_MS = 5000;
@@ -33,10 +34,15 @@ function ClassList({ session }: { session: Session }) {
     async (roundId: number) => {
       try {
         const result = await availability(session.token, roundId);
-        setRemaining({
-          asOfMs: result.as_of_ms,
-          byClass: new Map(result.classes.map((item) => [item.class_id, item.remaining])),
-        });
+        // 응답이 뒤바뀌어 도착해도 더 오래된 값으로 덮어쓰지 않는다.
+        setRemaining((previous) =>
+          previous && previous.asOfMs > result.as_of_ms
+            ? previous
+            : {
+                asOfMs: result.as_of_ms,
+                byClass: new Map(result.classes.map((item) => [item.class_id, item.remaining])),
+              },
+        );
       } catch {
         // 잔여석 표시는 참고용이다. 다음 주기에 다시 읽는다.
       }
@@ -50,14 +56,20 @@ function ClassList({ session }: { session: Session }) {
       try {
         const requestedAt = Date.now();
         const current = await currentRound(session.token);
+        // 받은 시각은 이 응답 직후에 잰다. 뒤의 요청에 걸린 시간이 섞이면 카운트다운이 늦어진다.
+        const receivedAt = Date.now();
         const list = await fetchClasses(session.token, current.round_id);
         if (cancelled) return;
-        setClockOffsetMs(current.server_time_ms - (requestedAt + Date.now()) / 2);
+        setClockOffsetMs(computeClockOffsetMs(requestedAt, receivedAt, current.server_time_ms));
         setRound(current);
         setClassList(list);
         await refreshAvailability(current.round_id);
       } catch (cause) {
-        if (!cancelled) setError(messageFor(cause instanceof ApiError ? cause.code : "NETWORK"));
+        if (cancelled) return;
+        const code = cause instanceof ApiError ? cause.code : "NETWORK";
+        // 토큰이 만료됐으면 로그인 화면으로 보낸다.
+        if (code === "UNAUTHORIZED") signOut();
+        setError(messageFor(code));
       }
     }
     load();

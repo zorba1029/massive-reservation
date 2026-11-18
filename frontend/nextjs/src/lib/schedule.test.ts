@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCountdown, formatDays, formatTime } from "./schedule";
+import { clockOffsetMs, formatCountdown, formatDays, formatTime } from "./schedule";
 
 describe("formatDays", () => {
   it("띄엄띄엄 있는 요일은 가운뎃점으로 잇는다", () => {
@@ -48,5 +48,16 @@ describe("formatCountdown", () => {
   it("시각이 지났으면 오픈이다", () => {
     expect(formatCountdown(0)).toBe("오픈");
     expect(formatCountdown(-5)).toBe("오픈");
+  });
+});
+
+describe("clockOffsetMs", () => {
+  it("요청을 보낸 시각과 응답을 받은 시각의 가운데를 서버 시각과 비교한다", () => {
+    // 기기 시계로 1000에 보내 1200에 받았고, 서버는 그 사이에 5100이라고 답했다.
+    expect(clockOffsetMs(1000, 1200, 5100)).toBe(4000);
+  });
+
+  it("기기 시계가 서버보다 빠르면 음수다", () => {
+    expect(clockOffsetMs(10_000, 10_000, 9_000)).toBe(-1000);
   });
 });

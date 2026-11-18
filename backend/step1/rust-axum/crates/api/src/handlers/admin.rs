@@ -56,6 +56,9 @@ pub async fn status(
     })))
 }
 
+/// 받을 수 있는 가장 늦은 시각: 2100-01-01 00:00:00 UTC. DB가 표현할 수 없는 값을 미리 거른다.
+const MAX_TIME_MS: u64 = 4_102_444_800_000;
+
 #[derive(Debug, Deserialize)]
 pub struct ScheduleRequest {
     open_at_ms: u64,
@@ -72,6 +75,11 @@ pub async fn set_schedule(
     let Json(request) = body.map_err(|_| {
         ApiError::BadRequest("open_at_ms와 close_at_ms를 JSON으로 보내야 합니다.".to_string())
     })?;
+    if request.close_at_ms > MAX_TIME_MS {
+        return Err(ApiError::BadRequest(
+            "시각이 허용 범위를 벗어났습니다.".to_string(),
+        ));
+    }
     if request.close_at_ms <= request.open_at_ms {
         return Err(ApiError::BadRequest(
             "마감 시각은 오픈 시각보다 뒤여야 합니다.".to_string(),

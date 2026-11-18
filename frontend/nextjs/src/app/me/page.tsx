@@ -5,6 +5,14 @@ import { RequireSession } from "@/components/RequireSession";
 import { ApiError, cancel, messageFor, myReservations, newIdempotencyKey, type Reservation } from "@/lib/api";
 import { formatDays, formatTime } from "@/lib/schedule";
 import type { Session } from "@/lib/session";
+import { signOut } from "@/lib/useSession";
+
+/** 오류 코드를 문구로 바꾼다. 토큰이 만료됐으면 로그인 화면으로 보낸다. */
+function describe(cause: unknown): string {
+  const code = cause instanceof ApiError ? cause.code : "NETWORK";
+  if (code === "UNAUTHORIZED") signOut();
+  return messageFor(code);
+}
 
 function MyReservations({ session }: { session: Session }) {
   const [list, setList] = useState<Reservation[] | null>(null);
@@ -15,7 +23,7 @@ function MyReservations({ session }: { session: Session }) {
     try {
       setList(await myReservations(session.token));
     } catch (cause) {
-      setMessage(messageFor(cause instanceof ApiError ? cause.code : "NETWORK"));
+      setMessage(describe(cause));
     }
   }, [session.token]);
 
@@ -26,7 +34,7 @@ function MyReservations({ session }: { session: Session }) {
         if (!cancelled) setList(result);
       })
       .catch((cause) => {
-        if (!cancelled) setMessage(messageFor(cause instanceof ApiError ? cause.code : "NETWORK"));
+        if (!cancelled) setMessage(describe(cause));
       });
     return () => {
       cancelled = true;
@@ -40,7 +48,7 @@ function MyReservations({ session }: { session: Session }) {
       await cancel(session.token, reservationId, newIdempotencyKey());
       setMessage(messageFor("CANCELLED"));
     } catch (cause) {
-      setMessage(messageFor(cause instanceof ApiError ? cause.code : "NETWORK"));
+      setMessage(describe(cause));
     } finally {
       setCancelling(null);
       await load();

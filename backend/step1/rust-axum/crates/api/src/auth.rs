@@ -185,7 +185,7 @@ pub async fn login(
     )
     .fetch_optional(&state.pool)
     .await
-    .map_err(|_| ApiError::Internal)?;
+    .map_err(crate::handlers::internal)?;
 
     // 비밀번호 해시는 CPU를 많이 쓰므로 비동기 실행기 밖에서 계산한다.
     let hash = user
@@ -193,6 +193,13 @@ pub async fn login(
         .map(|u| u.password_hash.clone())
         .unwrap_or_else(|| dummy_hash().to_string());
     let password = request.password;
+    // 해시 계산은 메모리와 CPU를 많이 쓴다. 동시에 도는 수를 묶어, 로그인이 몰려도
+    // 메모리가 바닥나거나 다른 요청이 굶지 않게 한다. 넘치는 로그인은 차례를 기다린다.
+    let _permit = state
+        .login_hash_limiter
+        .acquire()
+        .await
+        .map_err(|_| ApiError::Internal)?;
     let matches = tokio::task::spawn_blocking(move || password_matches(&hash, &password))
         .await
         .map_err(|_| ApiError::Internal)?;

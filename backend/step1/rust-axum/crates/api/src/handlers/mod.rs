@@ -13,6 +13,7 @@ use sqlx::MySqlPool;
 
 use crate::AppState;
 use crate::error::ApiError;
+use crate::judge::db_error::{DbFailure, classify};
 
 /// 요청 헤더 이름.
 const IDEMPOTENCY_KEY_HEADER: &str = "idempotency-key";
@@ -72,8 +73,12 @@ impl FromRequestParts<AppState> for IdempotencyKey {
     }
 }
 
-/// 예상하지 못한 DB 오류. 원인은 로그에만 남기고 사용자에게는 500으로 답한다.
+/// 조회·평소 기능의 DB 오류. 연결을 얻지 못한 경우는 판정과 마찬가지로 `BUSY`로 답한다
+/// (부하 테스트에서 "연결 부족"과 "고장"을 구분하기 위함이다). 그 밖의 오류는 로그에만 남기고 500으로 답한다.
 pub fn internal(err: sqlx::Error) -> ApiError {
+    if classify(&err) == DbFailure::ConnectionLost {
+        return ApiError::Busy;
+    }
     eprintln!("DB 오류: {err}");
     ApiError::Internal
 }

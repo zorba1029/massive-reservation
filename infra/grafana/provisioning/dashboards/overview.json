@@ -216,8 +216,8 @@
       },
       "targets": [
         {
-          "expr": "sum by (outcome) (rate(reservation_outcomes_total[5s]))",
-          "legendFormat": "{{outcome}}",
+          "expr": "sum by (op, outcome) (rate(reservation_outcomes_total[5s]))",
+          "legendFormat": "{{op}} {{outcome}}",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"

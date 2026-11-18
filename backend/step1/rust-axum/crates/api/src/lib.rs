@@ -11,6 +11,7 @@ mod routes;
 use std::sync::Arc;
 
 use sqlx::MySqlPool;
+use tokio::sync::Semaphore;
 
 pub use auth::{AuthUser, TokenKeys};
 pub use config::{AppConfig, ConfigError};
@@ -26,6 +27,15 @@ pub struct AppState {
     pub auth: Arc<TokenKeys>,
     pub config: Arc<AppConfig>,
     pub judge: judge::Judge,
+    /// 동시에 도는 비밀번호 해시 계산 수의 상한.
+    pub login_hash_limiter: Arc<Semaphore>,
+}
+
+/// 비밀번호 해시를 동시에 계산하는 수. CPU 코어 수만큼이다.
+fn login_hash_concurrency() -> usize {
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(2)
 }
 
 impl AppState {
@@ -37,6 +47,7 @@ impl AppState {
             pool,
             metrics,
             judge,
+            login_hash_limiter: Arc::new(Semaphore::new(login_hash_concurrency())),
             auth: Arc::new(TokenKeys::new(&config.jwt_secret, config.token_ttl_sec)),
             config: Arc::new(config.clone()),
         })

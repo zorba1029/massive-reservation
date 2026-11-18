@@ -13,16 +13,22 @@ use crate::auth::AuthUser;
 use crate::error::ApiError;
 use crate::judge::{CancelInput, CancelResult, JudgeError, ReserveInput, ReserveResult};
 
-/// 판정 결과를 지표에 남긴다.
-fn count(state: &AppState, code: &str) {
+/// 지표의 작업 종류 라벨.
+const OP_RESERVE: &str = "reserve";
+const OP_CANCEL: &str = "cancel";
+/// 같은 멱등 키의 재요청에 이전 결과를 돌려준 경우의 라벨. 새로 처리한 것과 구분해 센다.
+const REPLAYED: &str = "REPLAYED";
+
+/// 판정 결과를 지표에 남긴다. 모든 요청이 정확히 한 번 세어지므로 종류별 합이 요청 수와 같다.
+fn count(state: &AppState, op: &str, code: &str) {
     state
         .metrics
         .reservation_outcomes
-        .with_label_values(&[code])
+        .with_label_values(&[op, code])
         .inc();
 }
 
-fn judge_error(state: &AppState, err: JudgeError) -> ApiError {
+fn judge_error(state: &AppState, op: &str, err: JudgeError) -> ApiError {
     let api_error = match err {
         JudgeError::NotFound => ApiError::NotFound,
         JudgeError::Forbidden => ApiError::Forbidden,
@@ -31,7 +37,7 @@ fn judge_error(state: &AppState, err: JudgeError) -> ApiError {
         JudgeError::Unknown => ApiError::Unknown,
         JudgeError::Db(err) => internal(err),
     };
-    count(state, api_error.code());
+    count(state, op, api_error.code());
     api_error
 }
 
@@ -54,9 +60,15 @@ pub async fn reserve(
             reservation_id,
             replayed,
         }) => {
-            if !replayed {
-                count(&state, Outcome::Confirmed.as_str());
-            }
+            count(
+                &state,
+                OP_RESERVE,
+                if replayed {
+                    REPLAYED
+                } else {
+                    Outcome::Confirmed.as_str()
+                },
+            );
             // 같은 키의 재요청은 새로 만든 것이 아니므로 200으로 답한다.
             let status = if replayed {
                 StatusCode::OK
@@ -72,10 +84,10 @@ pub async fn reserve(
             Ok((status, Json(body)).into_response())
         }
         Ok(ReserveResult::Rejected(outcome)) => {
-            count(&state, outcome.as_str());
+            count(&state, OP_RESERVE, outcome.as_str());
             Err(ApiError::Rejected(outcome))
         }
-        Err(err) => Err(judge_error(&state, err)),
+        Err(err) => Err(judge_error(&state, OP_RESERVE, err)),
     }
 }
 
@@ -94,9 +106,15 @@ pub async fn cancel(
     };
     match state.judge.cancel(&input).await {
         Ok(CancelResult::Cancelled { replayed }) => {
-            if !replayed {
-                count(&state, Outcome::Cancelled.as_str());
-            }
+            count(
+                &state,
+                OP_CANCEL,
+                if replayed {
+                    REPLAYED
+                } else {
+                    Outcome::Cancelled.as_str()
+                },
+            );
             Ok(Json(json!({
                 "code": Outcome::Cancelled.as_str(),
                 "message": Outcome::Cancelled.message(),
@@ -104,10 +122,10 @@ pub async fn cancel(
             })))
         }
         Ok(CancelResult::Rejected(outcome)) => {
-            count(&state, outcome.as_str());
+            count(&state, OP_CANCEL, outcome.as_str());
             Err(ApiError::Rejected(outcome))
         }
-        Err(err) => Err(judge_error(&state, err)),
+        Err(err) => Err(judge_error(&state, OP_CANCEL, err)),
     }
 }
 

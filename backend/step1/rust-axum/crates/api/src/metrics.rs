@@ -15,7 +15,7 @@ pub struct Metrics {
     registry: Registry,
     http_requests: IntCounterVec,
     http_duration: HistogramVec,
-    /// 예약 응답 종류별 건수. Part A에서는 등록만 한다.
+    /// 예약·취소 응답 종류별 건수. `op`는 `reserve` 또는 `cancel`이다.
     pub reservation_outcomes: IntCounterVec,
     db_pool_acquire: HistogramVec,
 }
@@ -34,7 +34,7 @@ impl Metrics {
         )?;
         let reservation_outcomes = IntCounterVec::new(
             Opts::new("reservation_outcomes_total", "예약 응답 종류별 건수"),
-            &["outcome"],
+            &["op", "outcome"],
         )?;
         let db_pool_acquire = HistogramVec::new(
             HistogramOpts::new(

@@ -180,3 +180,34 @@ async fn unmatched_route_uses_other_as_method_label(pool: MySqlPool) {
     );
     assert!(!text.contains("PROPFIND"), "{text}");
 }
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn exhausted_pool_on_a_read_path_is_busy_not_500(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let app = app(pool.clone());
+    let token = token_for(ids::user(2), ids::COMPLEX_1);
+    // 연결을 얻지 못하는 상황. 조회도 판정과 같은 응답(BUSY)을 줘야 부하 테스트에서 구분된다.
+    pool.close().await;
+    for path in [
+        "/api/v1/rounds/1/availability",
+        "/api/v1/rounds/current",
+        "/api/v1/me/reservations",
+    ] {
+        let request = Request::builder()
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(
+            response.status(),
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            "{path}"
+        );
+        assert_eq!(
+            response.headers().get(header::RETRY_AFTER).unwrap(),
+            "1",
+            "{path}"
+        );
+    }
+}

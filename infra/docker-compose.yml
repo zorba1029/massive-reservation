@@ -1,5 +1,8 @@
 name: massive-reservation
 
+# 호스트에 여는 포트는 모두 이 컴퓨터(127.0.0.1)에서만 접속할 수 있다.
+# 개발용 서명 키와 비밀번호가 들어 있으므로 다른 기기에서 접속할 수 없게 둔다.
+
 # 개발 환경 전체. 호스트에는 Docker, make, git만 필요하다.
 x-dev: &dev
   build:
@@ -35,7 +38,7 @@ services:
       CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:3000}
       DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-50}
     ports:
-      - "${API_HOST_PORT:-8080}:8080"
+      - "127.0.0.1:${API_HOST_PORT:-8080}:8080"
     depends_on:
       mysql:
         condition: service_healthy
@@ -60,7 +63,7 @@ services:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:${API_HOST_PORT:-8080}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
-      - "${WEB_HOST_PORT:-3000}:3000"
+      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
 
   # 부하 발생기. `docker compose run`으로만 쓴다.
   k6:
@@ -82,7 +85,7 @@ services:
       MYSQL_ROOT_PASSWORD: root
       MYSQL_DATABASE: reservation
     ports:
-      - "${MYSQL_HOST_PORT:-3306}:3306"
+      - "127.0.0.1:${MYSQL_HOST_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -107,7 +110,7 @@ services:
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
     ports:
-      - "${PROMETHEUS_HOST_PORT:-9090}:9090"
+      - "127.0.0.1:${PROMETHEUS_HOST_PORT:-9090}:9090"
 
   grafana:
     image: grafana/grafana
@@ -117,7 +120,7 @@ services:
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
     ports:
-      - "${GRAFANA_HOST_PORT:-3001}:3000"
+      - "127.0.0.1:${GRAFANA_HOST_PORT:-3001}:3000"
     depends_on:
       - prometheus
 

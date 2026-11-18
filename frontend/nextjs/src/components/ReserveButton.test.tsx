@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
@@ -29,6 +29,21 @@ describe("ReserveButton", () => {
     pending.resolve();
     await screen.findByText("예약되었습니다.");
     expect(reserve).toHaveBeenCalledTimes(1);
+  });
+
+  it("화면이 다시 그려지기 전에 들어온 두 번째 클릭도 요청을 만들지 않는다", async () => {
+    const pending = deferred<void>();
+    const reserve = vi.fn(() => pending.promise);
+    render(<ReserveButton reserve={reserve} />);
+    const button = screen.getByRole("button", { name: "예약" });
+
+    // 같은 순간의 두 클릭. 버튼이 아직 비활성으로 바뀌기 전이다.
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(reserve).toHaveBeenCalledTimes(1);
+
+    pending.resolve();
+    await screen.findByText("예약되었습니다.");
   });
 
   it("결과를 확인하지 못하면 같은 키로 한 번 다시 보낸다", async () => {

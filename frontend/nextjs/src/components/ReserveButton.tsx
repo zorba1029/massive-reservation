@@ -29,27 +29,29 @@ export function ReserveButton({ reserve, onDone }: Props) {
     setPending(true);
     setMessage("");
 
-    // 누를 때마다 새 키를 만든다. 다시 보낼 때는 같은 키를 쓴다.
-    const idemKey = newIdempotencyKey();
     let code = "CONFIRMED";
     try {
-      await reserve(idemKey);
-    } catch (first) {
-      code = codeOf(first);
-      if (RETRYABLE_CODES.includes(code)) {
-        try {
-          await reserve(idemKey);
-          code = "CONFIRMED";
-        } catch (second) {
-          code = codeOf(second);
-        }
-      }
+      // 누를 때마다 새 키를 만든다. 다시 보낼 때는 같은 키를 쓴다.
+      const idemKey = newIdempotencyKey();
+      await attempt(idemKey);
+    } catch (failure) {
+      code = codeOf(failure);
     }
 
     setMessage(messageFor(code));
     setPending(false);
     inFlight.current = false;
     onDone?.(code);
+  }
+
+  /** 요청을 보낸다. 결과를 확인하지 못하면 같은 키로 한 번 다시 보낸다. */
+  async function attempt(idemKey: string) {
+    try {
+      await reserve(idemKey);
+    } catch (first) {
+      if (!RETRYABLE_CODES.includes(codeOf(first))) throw first;
+      await reserve(idemKey);
+    }
   }
 
   return (

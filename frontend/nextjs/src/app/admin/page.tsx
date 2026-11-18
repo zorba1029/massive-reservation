@@ -8,20 +8,18 @@ import type { Session } from "@/lib/session";
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
 
-/** 현재 회차의 현황과 서버 시각을 읽는다. */
-async function fetchStatus(token: string): Promise<{ status: AdminStatus; serverNowMs: number }> {
+/** 현재 회차의 현황을 읽는다. */
+async function fetchStatus(token: string): Promise<{ status: AdminStatus }> {
   const round = await currentRound(token);
-  return { status: await adminStatus(token, round.round_id), serverNowMs: round.server_time_ms };
+  return { status: await adminStatus(token, round.round_id) };
 }
 
 function AdminPanel({ session }: { session: Session }) {
   const [status, setStatus] = useState<AdminStatus | null>(null);
-  const [serverNowMs, setServerNowMs] = useState(0);
   const [message, setMessage] = useState("");
 
   const load = useCallback(async () => {
     const result = await fetchStatus(session.token);
-    setServerNowMs(result.serverNowMs);
     setStatus(result.status);
   }, [session.token]);
 
@@ -30,8 +28,7 @@ function AdminPanel({ session }: { session: Session }) {
     fetchStatus(session.token)
       .then((result) => {
         if (cancelled) return;
-        setServerNowMs(result.serverNowMs);
-        setStatus(result.status);
+            setStatus(result.status);
       })
       .catch((cause) => {
         if (!cancelled) setMessage(messageFor(cause instanceof ApiError ? cause.code : "NETWORK"));
@@ -41,12 +38,23 @@ function AdminPanel({ session }: { session: Session }) {
     };
   }, [session.token]);
 
-  async function changeSchedule(openAtMs: number, closeAtMs: number) {
+  /** 지금(서버 시각)부터 `openDelayMs` 뒤에 열리도록 바꾼다. 서버 시각은 누를 때 새로 읽는다. */
+  async function changeSchedule(openDelayMs: number) {
     if (!status) return;
     setMessage("");
     try {
-      await adminSetSchedule(session.token, status.round_id, openAtMs, closeAtMs);
+      const round = await currentRound(session.token);
+      const openAtMs = round.server_time_ms + openDelayMs;
+      await adminSetSchedule(session.token, status.round_id, openAtMs, round.server_time_ms + 7 * DAY_MS);
       setMessage("오픈·마감 시각을 바꿨습니다.");
+      await load();
+    } catch (cause) {
+      setMessage(messageFor(cause instanceof ApiError ? cause.code : "NETWORK"));
+    }
+  }
+
+  async function refresh() {
+    try {
       await load();
     } catch (cause) {
       setMessage(messageFor(cause instanceof ApiError ? cause.code : "NETWORK"));
@@ -68,13 +76,13 @@ function AdminPanel({ session }: { session: Session }) {
         {new Date(status.close_at_ms).toLocaleString("ko-KR")}
       </p>
       <p className="actions">
-        <button type="button" onClick={() => changeSchedule(serverNowMs - 1000, serverNowMs + 7 * DAY_MS)}>
+        <button type="button" onClick={() => changeSchedule(-1000)}>
           지금 오픈
         </button>
-        <button type="button" onClick={() => changeSchedule(serverNowMs + MINUTE_MS, serverNowMs + 7 * DAY_MS)}>
+        <button type="button" onClick={() => changeSchedule(MINUTE_MS)}>
           1분 뒤 오픈
         </button>
-        <button type="button" onClick={() => load()}>
+        <button type="button" onClick={() => refresh()}>
           새로 고침
         </button>
       </p>

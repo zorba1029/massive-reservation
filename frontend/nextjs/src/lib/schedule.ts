@@ -42,3 +42,11 @@ export function formatCountdown(ms: number): string {
   if (minutes > 0) return `${minutes}분 ${seconds}초`;
   return `${seconds}초`;
 }
+
+/**
+ * 서버 시각 − 이 기기의 시각(ms). 요청을 보낸 시각과 응답을 받은 시각의 가운데를 기준으로 삼아
+ * 통신에 걸린 시간의 영향을 줄인다.
+ */
+export function clockOffsetMs(requestedAtMs: number, receivedAtMs: number, serverTimeMs: number): number {
+  return serverTimeMs - (requestedAtMs + receivedAtMs) / 2;
+}

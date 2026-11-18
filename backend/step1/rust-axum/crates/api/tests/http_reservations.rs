@@ -280,20 +280,26 @@ async fn outcome_counter_increments(pool: MySqlPool) {
     let first = token_for(ids::user(2), ids::COMPLEX_1);
     let second = token_for(ids::user(3), ids::COMPLEX_1);
     let (_, created) = reserve(&app, &first, ids::F, "k1").await;
+    reserve(&app, &first, ids::F, "k1").await; // 같은 키의 재요청
     reserve(&app, &second, ids::F, "k2").await;
-    cancel(
-        &app,
-        &first,
-        created["reservation_id"].as_u64().unwrap(),
-        "c1",
-    )
-    .await;
+    let id = created["reservation_id"].as_u64().unwrap();
+    cancel(&app, &first, id, "c1").await;
+    cancel(&app, &first, id, "c1").await; // 같은 키의 재요청
+    cancel(&app, &second, id, "c2").await; // 남의 예약
 
     let (_, metrics) = get(&app, "/metrics", None).await;
     let text = metrics.as_str().unwrap();
-    for outcome in ["CONFIRMED", "SOLD_OUT", "CANCELLED"] {
-        let line = format!(r#"reservation_outcomes_total{{outcome="{outcome}"}} 1"#);
-        assert!(text.contains(&line), "{outcome}: {text}");
+    // 예약과 취소를 구분하고, 재요청도 센다. 그래야 종류별 합이 요청 수와 맞는다.
+    for (op, outcome) in [
+        ("reserve", "CONFIRMED"),
+        ("reserve", "REPLAYED"),
+        ("reserve", "SOLD_OUT"),
+        ("cancel", "CANCELLED"),
+        ("cancel", "REPLAYED"),
+        ("cancel", "FORBIDDEN"),
+    ] {
+        let line = format!(r#"reservation_outcomes_total{{op="{op}",outcome="{outcome}"}} 1"#);
+        assert!(text.contains(&line), "{op} {outcome}: {text}");
     }
     assert!(
         text.contains(r#"db_pool_acquire_duration_seconds_count{pool="default"}"#),

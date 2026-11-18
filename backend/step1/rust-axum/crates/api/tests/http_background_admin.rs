@@ -208,3 +208,22 @@ async fn schedule_rejects_bad_input_and_non_admin(pool: MySqlPool) {
         before
     );
 }
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn schedule_rejects_times_out_of_range(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let app = app(pool);
+    let admin = admin_token_for(ids::user(1), ids::COMPLEX_1);
+    // DB가 표현할 수 없는 먼 미래. 500이 아니라 400이어야 한다.
+    let body = json!({ "open_at_ms": 100_000_000_000_000_000u64, "close_at_ms": 100_000_000_000_000_001u64 });
+    let (status, json) = call(
+        &app,
+        Method::PUT,
+        "/api/v1/admin/rounds/1/schedule",
+        Some(&admin),
+        None,
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{json}");
+}
