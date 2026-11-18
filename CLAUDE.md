@@ -8,8 +8,8 @@
 
 ## 현재 상태
 
-- **현재 단계: step 1 시작 전 (코드 없음). PLAN.md 개정 2와 step별 상세 계획은 검토 대기 중이다.**
-- 아직 git 저장소가 아니다. step 1 Part A의 첫 작업에서 `git init`을 한다.
+- **현재 단계: step 1 Part A(기반) 완료, Part B(기능과 L1) 시작 전.** 예약 기능은 아직 없다. API는 상태 확인, 서버 시각, 지표만 제공한다.
+- step 1의 남은 부분(B~G)은 [docs/plans/step1-PLAN.md](docs/plans/step1-PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
 - 단계가 바뀌면 이 항목과 아래 "명령" 절을 갱신한다.
 
 ## 문서 지도
@@ -109,7 +109,29 @@
 
 ## 명령
 
-아직 코드가 없다. step 1 Part A에서 뼈대를 만든 뒤 실제 명령으로 채운다. (환경 실행, 마이그레이션, 가상 데이터 생성, 테스트, 부하 테스트, 정합성 검증)
+모두 저장소 최상위에서 실행한다. 전체 목록은 `make help`.
+
+| 명령 | 하는 일 |
+|---|---|
+| `make up` / `make down` | MySQL과 관측 도구(Prometheus, Grafana) 기동 / 중지 |
+| `make reset` | 컨테이너와 DB 데이터 삭제 (빌드 캐시는 유지) |
+| `make migrate` | DB 스키마 적용 |
+| `make seed` | 가상 데이터 생성. 다시 만들려면 `SEED_ARGS=--reset`, 설정은 `SCENARIO=scenarios/<파일>.toml` |
+| `make api` / `make api-stop` / `make api-logs` | 현재 step의 예약 API 기동 / 중지 / 로그 |
+| `make test` | 공용과 현재 step의 테스트 전체 |
+| `make lint` / `make fmt` | 형식 검사와 clippy / 형식 맞추기 |
+| `make sqlx-prepare` | sqlx 오프라인 데이터 갱신 (쿼리를 바꾼 뒤) |
+| `make loadtest` | 부하 테스트. 예: `make loadtest USERS=200 BG_RPS=100` |
+| `make verify` | 정합성 검증. 위반이 있으면 종료 코드 2 |
+| `make report` | 마지막 부하 테스트와 검증 결과로 `docs/reports/<step>/<이름>.md` 작성 |
+| `make smoke` | 한 번에: 스키마 → 가상 데이터 → API → 부하 테스트 → 검증 → 보고서 |
+| `make shell` / `make shell-common` / `make db` | step 워크스페이스 셸 / 공용 워크스페이스 셸 / MySQL 클라이언트 |
+
+- 대상 step은 `STEP` 변수로 고른다(기본 `step1`). 예: `make api STEP=step2`.
+- 특정 테스트만 돌릴 때: `make shell-common` 또는 `make shell`로 들어가 `cargo test -p <크레이트> --test <이름>`.
+- 접속 주소: 예약 API `localhost:8080`, Prometheus `localhost:9090`, Grafana `localhost:3001`(대시보드 "Reservation Overview"). 포트가 겹치면 `.env.example`을 `.env`로 복사해 바꾼다.
+- 마이그레이션 파일을 바꾸면 `make reset` 후 다시 적용한다(이미 적용된 파일은 수정하지 않고 새 파일을 추가하는 것이 원칙이다).
+- Claude Code의 샌드박스 안에서는 git 쓰기와 Docker 접속이 막힌다. `git commit`과 `make`(docker) 명령은 샌드박스 밖에서 실행해야 한다.
 
 ## 범위 밖 (요청 없이 구현하지 않는다)
 
