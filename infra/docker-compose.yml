@@ -48,6 +48,20 @@ services:
       start_period: 300s
     stop_grace_period: 15s
 
+  # 화면(Next.js). 브라우저가 예약 API를 직접 호출하므로 API 주소는 호스트에서 보이는 주소다.
+  web:
+    image: node:24-slim
+    working_dir: /workspace/frontend/nextjs
+    command: npm run dev
+    volumes:
+      - ..:/workspace
+      - web-node-modules:/workspace/frontend/nextjs/node_modules
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:${API_HOST_PORT:-8080}
+      NEXT_TELEMETRY_DISABLED: "1"
+    ports:
+      - "${WEB_HOST_PORT:-3000}:3000"
+
   # 부하 발생기. `docker compose run`으로만 쓴다.
   k6:
     image: grafana/k6
@@ -108,6 +122,7 @@ services:
       - prometheus
 
 volumes:
+  web-node-modules:
   cargo-registry:
   cargo-target:
   mysql-data:
