@@ -1,0 +1,34 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT CAST(COALESCE(SUM(status = 'CONFIRMED'), 0) AS UNSIGNED) AS `confirmed!: u64`, CAST(COALESCE(SUM(status = 'REVOKED'), 0) AS UNSIGNED) AS `revoked!: u64` FROM reservations",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "confirmed!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | BINARY",
+          "max_size": 21
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "revoked!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | BINARY",
+          "max_size": 21
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6a5d69160868e3ebbf9c8b56e2cd2a53a8ebf77d0ffd306dd2f6873c72115a32"
+}

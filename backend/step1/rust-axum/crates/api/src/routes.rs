@@ -6,11 +6,12 @@ use axum::extract::{MatchedPath, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::json;
 
 use crate::AppState;
+use crate::auth::{self, AuthUser};
 
 /// 부하의 종류를 알리는 요청 헤더. 평소 트래픽과 예약 폭주의 지연을 따로 보기 위해 쓴다.
 const TRAFFIC_HEADER: &str = "x-traffic-kind";
@@ -25,6 +26,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/healthz", get(healthz))
         .route("/api/v1/time", get(server_time))
         .route("/metrics", get(metrics))
+        .route("/api/v1/auth/login", post(auth::login))
+        .route("/api/v1/me/reservations", get(my_reservations))
         .layer(middleware::from_fn_with_state(state.clone(), track_request))
         .with_state(state)
 }
@@ -94,4 +97,9 @@ async fn metrics(State(state): State<AppState>) -> Response {
         Ok(text) => text.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
+}
+
+/// `GET /api/v1/me/reservations` — Task 6에서 채운다.
+async fn my_reservations(_user: AuthUser) -> Response {
+    Json(json!({ "reservations": [] })).into_response()
 }

@@ -29,7 +29,7 @@ async fn run() -> Result<(), String> {
         .acquire_timeout(DB_ACQUIRE_TIMEOUT)
         .connect_lazy(&config.database_url)
         .map_err(|e| format!("DB 설정이 잘못됐다: {e}"))?;
-    let state = AppState::new(pool).map_err(|e| format!("지표를 등록할 수 없다: {e}"))?;
+    let state = AppState::new(pool, &config).map_err(|e| format!("지표를 등록할 수 없다: {e}"))?;
     let listener = TcpListener::bind(config.addr)
         .await
         .map_err(|e| format!("{}에 열 수 없다: {e}", config.addr))?;

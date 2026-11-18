@@ -1,0 +1,64 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT r1.complex_id AS `complex_id!: u64`, r1.user_id AS `user_id!: u64`, r1.class_id AS `class_a!: u64`, r2.class_id AS `class_b!: u64`, COUNT(*) AS `shared_slots!: i64` FROM reservations r1 JOIN reservations r2 ON r2.user_id = r1.user_id AND r2.round_id = r1.round_id AND r2.class_id > r1.class_id JOIN class_slots s1 ON s1.class_id = r1.class_id JOIN class_slots s2 ON s2.class_id = r2.class_id AND s2.slot_id = s1.slot_id WHERE r1.status = 'CONFIRMED' AND r2.status = 'CONFIRMED' GROUP BY r1.complex_id, r1.user_id, r1.class_id, r2.class_id ORDER BY r1.user_id, r1.class_id, r2.class_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "complex_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "class_a!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | MULTIPLE_KEY | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "class_b!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | MULTIPLE_KEY | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "shared_slots!: i64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | BINARY",
+          "max_size": 21
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7a5c47ebb85c7e099b38ca9da54224848810863e6a91df28f21663c1a2f2d476"
+}

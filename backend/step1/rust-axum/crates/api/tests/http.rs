@@ -3,17 +3,15 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use api::{AppState, build_router};
+mod common;
+
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use common::app;
 use http_body_util::BodyExt;
 use sqlx::MySqlPool;
 use tower::ServiceExt;
-
-fn app(pool: MySqlPool) -> Router {
-    build_router(AppState::new(pool).unwrap())
-}
 
 async fn send(app: &Router, request: Request<Body>) -> (StatusCode, String) {
     let response = app.clone().oneshot(request).await.unwrap();
