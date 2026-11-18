@@ -11,7 +11,9 @@ TTY := $(shell [ -t 0 ] || echo -T)
 DEV_COMMON = $(DC) run --rm $(TTY) -w /workspace/backend/common/rust dev
 DEV_STEP = $(DC) run --rm $(TTY) -w /workspace/backend/$(STEP)/rust-axum dev
 
-.PHONY: test lint fmt shell shell-common sqlx-prepare up down reset migrate db
+.PHONY: test lint fmt shell shell-common sqlx-prepare up down reset migrate db seed
+
+SCENARIO ?= scenarios/step1_base.toml
 
 up: ## MySQL 기동 (준비될 때까지 최대 60초 대기)
 	$(DC) up -d --wait --wait-timeout 60 mysql
@@ -50,3 +52,6 @@ shell: ## 현재 step 워크스페이스의 셸
 sqlx-prepare: migrate ## sqlx 오프라인 데이터 갱신 (DB가 떠 있어야 한다)
 	$(DEV_COMMON) cargo sqlx prepare --workspace -- --all-targets
 	$(DEV_STEP) cargo sqlx prepare --workspace -- --all-targets
+
+seed: migrate ## 가상 데이터 생성 (다시 만들려면 SEED_ARGS=--reset)
+	$(DEV_COMMON) cargo run --release -q -p seeder -- --config /workspace/$(SCENARIO) $(SEED_ARGS)

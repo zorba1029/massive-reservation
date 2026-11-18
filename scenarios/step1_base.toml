@@ -1,0 +1,13 @@
+# step 1의 기본 가상 데이터. 실제 장애 사례의 단지 모양이다(PLAN.md 4장).
+seed = 42
+complexes = 1
+users_per_complex = 3500        # 실제 사례: 3,500세대 [가정: 세대당 계정 1개]
+courses_per_complex = 40
+classes_per_complex = 50        # 현실 모양: 50반 × 15명 = 750석
+instructors_per_complex = 20
+class_capacity = 15
+max_per_user = 3
+target_month = "2026-12"
+open_at = "2026-11-24T00:00:00Z"
+close_at = "2026-11-30T14:59:59Z"
+password = "test-password"
