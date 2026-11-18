@@ -364,3 +364,174 @@ async fn random_storm_keeps_invariants(pool: MySqlPool) {
     .await;
     assert_eq!(still_confirmed as u64, confirmed_total - cancelled_total);
 }
+
+/// 반의 행 잠금을 잡아 둔다. 판정 요청은 좌석 갱신에서 이 잠금을 기다리게 된다.
+async fn hold_class_lock(
+    pool: &MySqlPool,
+    class_id: u64,
+) -> sqlx::Transaction<'static, sqlx::MySql> {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE classes SET reserved = reserved WHERE id = ?")
+        .bind(class_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx
+}
+
+/// 기다리는 요청이 잠금 앞에 도착할 시간.
+async fn let_requests_queue() {
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+}
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn same_key_requests_that_both_passed_the_idempotency_check_share_one_reservation(
+    pool: MySqlPool,
+) {
+    seed_small(&pool).await;
+    let pool = wide_pool(&pool, CONNECTIONS).await;
+    for (class, user) in [(ids::A, ids::user(2)), (ids::F, ids::user(3))] {
+        // 두 요청이 모두 멱등 확인을 통과한 뒤 좌석 갱신에서 기다리게 만든다.
+        let hold = hold_class_lock(&pool, class).await;
+        let mut set = JoinSet::new();
+        for _ in 0..2 {
+            let judge = Judge::new(pool.clone(), MAX_RETRIES);
+            let input = reserve_input(user, class, "same".to_string());
+            set.spawn(async move { judge.reserve(&input).await });
+        }
+        let_requests_queue().await;
+        hold.rollback().await.unwrap();
+
+        let mut results = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            results.push(joined.unwrap());
+        }
+        let ids_confirmed = confirmed(&results);
+        assert_eq!(ids_confirmed.len(), 2, "반 {class}: {results:?}");
+        assert_eq!(ids_confirmed[0], ids_confirmed[1]);
+        assert_eq!(reserved(&pool, class).await, 1);
+    }
+    assert_eq!(violations(&pool).await, Vec::<String>::new());
+}
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn round_closing_while_waiting_for_the_seat_lock_is_closed(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let pool = wide_pool(&pool, CONNECTIONS).await;
+    let hold = hold_class_lock(&pool, ids::A).await;
+    // 마감이 곧 온다. 요청은 마감 전에 도착하지만, 좌석 잠금을 기다리는 동안 마감 시각이 지난다.
+    sqlx::query("UPDATE rounds SET close_at = NOW(6) + INTERVAL 150000 MICROSECOND WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let judge = Judge::new(pool.clone(), MAX_RETRIES);
+    let waiting = tokio::spawn(async move {
+        judge
+            .reserve(&reserve_input(ids::user(2), ids::A, "k1".to_string()))
+            .await
+    });
+    let_requests_queue().await;
+    hold.rollback().await.unwrap();
+
+    let result = waiting.await.unwrap();
+    assert!(
+        matches!(result, Ok(ReserveResult::Rejected(Outcome::Closed))),
+        "{result:?}"
+    );
+    assert_eq!(reserved(&pool, ids::A).await, 0);
+    assert_eq!(violations(&pool).await, Vec::<String>::new());
+}
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn different_classes_do_not_deadlock_each_other(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let pool = wide_pool(&pool, CONNECTIONS).await;
+    // 예약 테이블이 비어 있는 오픈 직후와 같은 상태에서, 서로 다른 반에 요청이 동시에 들어온다.
+    // 재시도 없이도 교착으로 실패하는 요청이 없어야 한다.
+    let classes = [ids::A, ids::C, ids::D, ids::E, ids::F];
+    for round in 0..4u64 {
+        let mut set = JoinSet::new();
+        for n in 0..25u64 {
+            let judge = Judge::new(pool.clone(), 0);
+            let class = classes[(n % classes.len() as u64) as usize];
+            let input = reserve_input(ids::user(2 + n), class, format!("r{round}-{n}"));
+            set.spawn(async move { judge.reserve(&input).await });
+        }
+        while let Some(joined) = set.join_next().await {
+            let result = joined.unwrap();
+            assert!(
+                !matches!(result, Err(JudgeError::Busy)),
+                "교착으로 실패: {result:?}"
+            );
+            assert!(result.is_ok(), "{result:?}");
+        }
+        sqlx::query("DELETE FROM user_slots")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM user_round_quota")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM reservation_events")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM reservations")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE classes SET reserved = 0")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+}
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn concurrent_cancels_return_the_seat_once(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let pool = wide_pool(&pool, CONNECTIONS).await;
+    let judge = Judge::new(pool.clone(), MAX_RETRIES);
+    judge
+        .reserve(&reserve_input(ids::user(3), ids::A, "other".to_string()))
+        .await
+        .unwrap();
+    let Ok(ReserveResult::Confirmed { reservation_id, .. }) = judge
+        .reserve(&reserve_input(ids::user(2), ids::A, "mine".to_string()))
+        .await
+    else {
+        panic!("확정이어야 한다");
+    };
+    let mut set = JoinSet::new();
+    for i in 0..8 {
+        let judge = judge.clone();
+        // 절반은 같은 키, 절반은 서로 다른 키.
+        let key = if i % 2 == 0 {
+            "same".to_string()
+        } else {
+            format!("k{i}")
+        };
+        set.spawn(async move {
+            let input = CancelInput {
+                complex_id: ids::COMPLEX_1,
+                user_id: ids::user(2),
+                reservation_id,
+                idem_key: key,
+            };
+            judge.cancel(&input).await
+        });
+    }
+    while let Some(joined) = set.join_next().await {
+        let result = joined.unwrap();
+        assert!(
+            matches!(
+                result,
+                Ok(CancelResult::Cancelled { .. }) | Err(JudgeError::Busy)
+            ),
+            "{result:?}"
+        );
+    }
+    assert_eq!(reserved(&pool, ids::A).await, 1);
+    assert_eq!(violations(&pool).await, Vec::<String>::new());
+}

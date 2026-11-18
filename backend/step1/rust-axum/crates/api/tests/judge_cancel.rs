@@ -255,3 +255,19 @@ async fn reserve_key_cannot_be_reused_for_cancel(pool: MySqlPool) {
     );
     assert_eq!(reserved(&pool, ids::A).await, 1);
 }
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn cancel_key_is_not_replayed_after_reserving_again(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let id = confirm(&pool, ids::user(2), ids::A, "r1").await;
+    cancel(&pool, ids::user(2), id, "c1").await.unwrap();
+    confirm(&pool, ids::user(2), ids::A, "r2").await;
+    // 다시 예약한 뒤 옛 취소 키를 쓰면 "취소됨"을 돌려주지 않는다. 실제로는 확정 상태이기 때문이다.
+    let result = cancel(&pool, ids::user(2), id, "c1").await;
+    assert!(
+        matches!(result, Err(JudgeError::IdempotencyKeyReused)),
+        "{result:?}"
+    );
+    assert_eq!(reserved(&pool, ids::A).await, 1);
+    assert_eq!(violations(&pool).await, Vec::<String>::new());
+}

@@ -355,3 +355,24 @@ async fn classifies_duplicate_and_check_violations(pool: MySqlPool) {
         }
     );
 }
+
+#[sqlx::test(migrations = "../../../../common/rust/migrations")]
+async fn reserve_key_is_not_replayed_after_the_reservation_was_cancelled(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let id = confirmed_id(reserve(&pool, ids::user(2), ids::A, "k1").await);
+    let cancel = api::judge::CancelInput {
+        complex_id: ids::COMPLEX_1,
+        user_id: ids::user(2),
+        reservation_id: id,
+        idem_key: "c1".to_string(),
+    };
+    judge(&pool).cancel(&cancel).await.unwrap();
+    // 이미 취소된 예약의 옛 키로 다시 요청하면 "확정"을 돌려주지 않는다. 사용자가 예약된 줄 알게 되기 때문이다.
+    let result = reserve(&pool, ids::user(2), ids::A, "k1").await;
+    assert!(
+        matches!(result, Err(JudgeError::IdempotencyKeyReused)),
+        "{result:?}"
+    );
+    assert_eq!(reserved(&pool, ids::A).await, 0);
+    assert_eq!(violations(&pool).await, Vec::<String>::new());
+}

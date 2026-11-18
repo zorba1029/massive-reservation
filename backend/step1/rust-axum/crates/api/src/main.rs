@@ -24,9 +24,21 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), String> {
     let config = AppConfig::from_env().map_err(|e| e.to_string())?;
     // 서버는 DB가 아직 준비되지 않았어도 뜬다. 상태는 /healthz가 알려 준다.
+    let lock_wait_timeout_sec = config.db_lock_wait_timeout_sec;
     let pool = MySqlPoolOptions::new()
         .max_connections(config.db_max_connections)
         .acquire_timeout(DB_ACQUIRE_TIMEOUT)
+        // 행 잠금을 오래 기다리지 않게 한다. 넘으면 판정이 재시도하거나 BUSY로 끝난다.
+        .after_connect(move |conn, _meta| {
+            Box::pin(async move {
+                sqlx::query(&format!(
+                    "SET SESSION innodb_lock_wait_timeout = {lock_wait_timeout_sec}"
+                ))
+                .execute(conn)
+                .await
+                .map(|_| ())
+            })
+        })
         .connect_lazy(&config.database_url)
         .map_err(|e| format!("DB 설정이 잘못됐다: {e}"))?;
     let state = AppState::new(pool, &config).map_err(|e| format!("지표를 등록할 수 없다: {e}"))?;

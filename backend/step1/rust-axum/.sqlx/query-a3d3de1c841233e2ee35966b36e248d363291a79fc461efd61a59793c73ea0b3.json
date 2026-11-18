@@ -1,0 +1,44 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT e.class_id AS `class_id!: u64`, CAST(e.kind AS CHAR) AS `kind!: String`, CAST(r.last_event_id = e.event_id AS SIGNED) AS `is_current!: i64` FROM reservation_events e JOIN reservations r ON r.id = ? WHERE e.complex_id = ? AND e.user_id = ? AND e.idem_key = ?",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "class_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | MULTIPLE_KEY | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!: String",
+        "type_info": {
+          "type": "VarString",
+          "flags": "",
+          "max_size": 36
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "is_current!: i64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | BINARY",
+          "max_size": 21
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "a3d3de1c841233e2ee35966b36e248d363291a79fc461efd61a59793c73ea0b3"
+}

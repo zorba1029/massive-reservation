@@ -19,11 +19,11 @@ async fn reject(tx: Tx, outcome: Outcome) -> Result<ReserveResult, Stop> {
     Ok(ReserveResult::Rejected(outcome))
 }
 
-/// 좌석이 없거나 이미 예약된 경우의 거절. 다만 같은 멱등 키의 요청이 먼저 확정됐다면 그 확정을 돌려준다.
+/// 판정에 들어간 뒤의 거절. 다만 같은 멱등 키의 요청이 먼저 확정됐다면 그 확정을 돌려준다.
 ///
 /// 같은 키의 요청 둘이 동시에 들어오면, 뒤의 요청은 1번의 멱등 확인을 통과한 뒤(앞의 요청이 아직
 /// 커밋 전이라 보이지 않는다) 반의 행 잠금에서 기다린다. 앞의 요청이 커밋하고 나면 뒤의 요청에게는
-/// "좌석 없음"이나 "이미 예약함"으로 보인다. 그대로 거절하면 성공한 요청과 같은 키인데 실패를
+/// "좌석 없음"이나 "이미 예약함" 등으로 보인다. 그대로 거절하면 성공한 요청과 같은 키인데 실패를
 /// 응답하게 되므로, 되돌린 뒤 새 시점에서 멱등 키를 다시 확인한다.
 async fn reject_unless_replayed(
     judge: &Judge,
@@ -36,7 +36,8 @@ async fn reject_unless_replayed(
         "SELECT r.id AS `id!: u64` \
          FROM reservation_events e \
          JOIN reservations r ON r.class_id = e.class_id AND r.user_id = e.user_id \
-         WHERE e.complex_id = ? AND e.user_id = ? AND e.idem_key = ? AND e.class_id = ? AND e.kind = 'CONFIRMED'",
+         WHERE e.complex_id = ? AND e.user_id = ? AND e.idem_key = ? AND e.class_id = ? \
+           AND e.kind = 'CONFIRMED' AND r.last_event_id = e.event_id",
         input.complex_id,
         input.user_id,
         input.idem_key,
@@ -62,10 +63,15 @@ async fn fail<T>(tx: Tx, err: JudgeError) -> Result<T, Stop> {
 pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<ReserveResult, Stop> {
     let mut tx = judge.begin().await?;
 
-    // 1. 멱등 확인: 같은 키로 이미 기록된 결과가 있으면 그것을 돌려준다.
+    // 1. 멱등 확인: 같은 키로 이미 기록된 확정이 있으면 그것을 돌려준다.
+    //    단, 그 확정이 예약의 현재 상태일 때만이다. 그 뒤에 취소됐다면 옛 키로 "확정"을 돌려주지 않는다.
     let prior = sqlx::query!(
-        "SELECT class_id AS `class_id!: u64`, CAST(kind AS CHAR) AS `kind!: String` \
-         FROM reservation_events WHERE complex_id = ? AND user_id = ? AND idem_key = ?",
+        "SELECT e.class_id AS `class_id!: u64`, CAST(e.kind AS CHAR) AS `kind!: String`, \
+                r.id AS `reservation_id?: u64`, \
+                CAST(COALESCE(r.last_event_id = e.event_id, 0) AS SIGNED) AS `is_current!: i64` \
+         FROM reservation_events e \
+         LEFT JOIN reservations r ON r.class_id = e.class_id AND r.user_id = e.user_id \
+         WHERE e.complex_id = ? AND e.user_id = ? AND e.idem_key = ?",
         input.complex_id,
         input.user_id,
         input.idem_key
@@ -74,25 +80,19 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
     .await
     .map_err(before_commit)?;
     if let Some(prior) = prior {
-        if prior.class_id != input.class_id || prior.kind != Outcome::Confirmed.as_str() {
-            return fail(tx, JudgeError::IdempotencyKeyReused).await;
-        }
-        let reservation_id = sqlx::query_scalar!(
-            "SELECT id AS `id!: u64` FROM reservations WHERE class_id = ? AND user_id = ?",
-            input.class_id,
-            input.user_id
-        )
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(before_commit)?;
-        tx.rollback().await.map_err(before_commit)?;
-        return match reservation_id {
-            Some(reservation_id) => Ok(ReserveResult::Confirmed {
-                reservation_id,
-                replayed: true,
-            }),
+        let same_request =
+            prior.class_id == input.class_id && prior.kind == Outcome::Confirmed.as_str();
+        return match prior.reservation_id {
+            Some(reservation_id) if same_request && prior.is_current != 0 => {
+                tx.rollback().await.map_err(before_commit)?;
+                Ok(ReserveResult::Confirmed {
+                    reservation_id,
+                    replayed: true,
+                })
+            }
             // 이벤트는 있는데 예약 행이 없다. 정합성이 깨진 상태이므로 성공으로 답하지 않는다.
-            None => Err(Stop::Fail(JudgeError::Unknown)),
+            None if same_request => fail(tx, JudgeError::Unknown).await,
+            _ => fail(tx, JudgeError::IdempotencyKeyReused).await,
         };
     }
 
@@ -118,10 +118,11 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
         return fail(tx, JudgeError::NotFound).await;
     }
     if class.not_open != 0 {
+        // 오픈 전에는 이 회차에 확정된 예약이 있을 수 없으므로 멱등 키를 다시 확인하지 않는다.
         return reject(tx, Outcome::NotOpen).await;
     }
     if class.closed != 0 {
-        return reject(tx, Outcome::Closed).await;
+        return reject_unless_replayed(judge, tx, input, Outcome::Closed).await;
     }
 
     // 3. 좌석: 조건부 갱신의 영향 행 수로 판정한다. 이 행 잠금이 같은 반의 요청을 줄 세운다.
@@ -136,52 +137,60 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
         return reject_unless_replayed(judge, tx, input, Outcome::SoldOut).await;
     }
 
-    // 4. 예약 행: (반, 사용자)당 한 행. 취소된 행이 있으면 그 행을 다시 확정으로 바꾼다.
-    let event_id = Uuid::now_v7();
-    let existing = sqlx::query!(
-        "SELECT id AS `id!: u64`, CAST(status AS CHAR) AS `status!: String` \
-         FROM reservations WHERE class_id = ? AND user_id = ? FOR UPDATE",
-        input.class_id,
-        input.user_id
+    // 잠금을 기다리는 동안 회차가 마감됐을 수 있다. 잠금을 잡은 지금 시각으로 다시 확인한다.
+    // (마감 시각 자체는 이 트랜잭션이 시작할 때의 값이다. 판정 도중에 관리자가 바꾼 시각은 다음 요청부터 적용된다.)
+    let closed_now = sqlx::query_scalar!(
+        "SELECT CAST(NOW(6) >= close_at AS SIGNED) AS `closed!: i64` FROM rounds WHERE id = ?",
+        class.round_id
     )
-    .fetch_optional(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(before_commit)?;
-    let reservation_id = match existing {
-        Some(row) if row.status == Outcome::Confirmed.as_str() => {
-            return reject_unless_replayed(judge, tx, input, Outcome::Duplicate).await;
-        }
-        Some(row) => {
+    if closed_now != 0 {
+        return reject_unless_replayed(judge, tx, input, Outcome::Closed).await;
+    }
+
+    // 4. 예약 행: (반, 사용자)당 한 행. 먼저 넣어 보고, 이미 있으면 그 행을 읽는다.
+    //    없는 행을 잠금 읽기로 먼저 찾으면 색인의 빈 구간이 잠겨, 다른 반의 요청과 서로 교착한다.
+    let event_id = Uuid::now_v7();
+    let inserted = sqlx::query!(
+        "INSERT INTO reservations (complex_id, round_id, class_id, user_id, status, last_event_id) \
+         VALUES (?, ?, ?, ?, 'CONFIRMED', ?)",
+        input.complex_id,
+        input.round_id,
+        input.class_id,
+        input.user_id,
+        event_id.as_bytes().as_slice()
+    )
+    .execute(&mut *tx)
+    .await;
+    let reservation_id = match inserted {
+        Ok(done) => done.last_insert_id(),
+        Err(err) if matches!(classify(&err), DbFailure::Duplicate { .. }) => {
+            let existing = sqlx::query!(
+                "SELECT id AS `id!: u64`, CAST(status AS CHAR) AS `status!: String` \
+                 FROM reservations WHERE class_id = ? AND user_id = ? FOR UPDATE",
+                input.class_id,
+                input.user_id
+            )
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(before_commit)?;
+            if existing.status == Outcome::Confirmed.as_str() {
+                return reject_unless_replayed(judge, tx, input, Outcome::Duplicate).await;
+            }
+            // 취소된 행을 다시 확정으로 바꾼다.
             sqlx::query!(
                 "UPDATE reservations SET status = 'CONFIRMED', last_event_id = ? WHERE id = ?",
                 event_id.as_bytes().as_slice(),
-                row.id
+                existing.id
             )
             .execute(&mut *tx)
             .await
             .map_err(before_commit)?;
-            row.id
+            existing.id
         }
-        None => {
-            let inserted = sqlx::query!(
-                "INSERT INTO reservations (complex_id, round_id, class_id, user_id, status, last_event_id) \
-                 VALUES (?, ?, ?, ?, 'CONFIRMED', ?)",
-                input.complex_id,
-                input.round_id,
-                input.class_id,
-                input.user_id,
-                event_id.as_bytes().as_slice()
-            )
-            .execute(&mut *tx)
-            .await;
-            match inserted {
-                Ok(done) => done.last_insert_id(),
-                Err(err) if matches!(classify(&err), DbFailure::Duplicate { .. }) => {
-                    return reject_unless_replayed(judge, tx, input, Outcome::Duplicate).await;
-                }
-                Err(err) => return Err(before_commit(err)),
-            }
-        }
+        Err(err) => return Err(before_commit(err)),
     };
 
     // 5. 1인당 상한: DB의 CHECK 제약이 판정한다.
@@ -198,7 +207,7 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
     if let Err(err) = quota {
         return match classify(&err) {
             DbFailure::CheckViolated { name } if name == CK_QUOTA_WITHIN_MAX => {
-                reject(tx, Outcome::LimitExceeded).await
+                reject_unless_replayed(judge, tx, input, Outcome::LimitExceeded).await
             }
             _ => Err(before_commit(err)),
         };
@@ -218,7 +227,7 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
     if let Err(err) = slots {
         return match classify(&err) {
             DbFailure::Duplicate { index } if index == PRIMARY => {
-                reject(tx, Outcome::TimeConflict).await
+                reject_unless_replayed(judge, tx, input, Outcome::TimeConflict).await
             }
             _ => Err(before_commit(err)),
         };

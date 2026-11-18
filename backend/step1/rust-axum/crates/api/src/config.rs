@@ -11,6 +11,8 @@ const DEFAULT_TOKEN_TTL_SEC: u64 = 12 * 60 * 60;
 const DEFAULT_CORS_ALLOWED_ORIGIN: &str = "http://localhost:3000";
 /// 교착·잠금 대기 시간 초과가 났을 때 판정을 다시 시도하는 횟수의 기본값.
 const DEFAULT_JUDGE_MAX_RETRIES: u32 = 2;
+/// 행 잠금을 기다리는 최대 시간 기본값(초). MySQL 기본값 50초는 오픈 순간에는 너무 길다.
+const DEFAULT_DB_LOCK_WAIT_TIMEOUT_SEC: u64 = 5;
 /// 서명 키의 최소 길이(바이트).
 const MIN_JWT_SECRET_BYTES: usize = 32;
 
@@ -25,6 +27,8 @@ pub struct AppConfig {
     /// 브라우저에서 이 API를 직접 호출할 수 있는 화면의 주소.
     pub cors_allowed_origin: String,
     pub judge_max_retries: u32,
+    /// 행 잠금을 기다리는 최대 시간(초). 넘으면 그 요청은 재시도하거나 `BUSY`로 끝난다.
+    pub db_lock_wait_timeout_sec: u64,
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -72,6 +76,11 @@ impl AppConfig {
                 value: text,
             })?,
         };
+        let db_lock_wait_timeout_sec = positive(
+            &lookup,
+            "DB_LOCK_WAIT_TIMEOUT_SEC",
+            DEFAULT_DB_LOCK_WAIT_TIMEOUT_SEC,
+        )?;
         Ok(Self {
             addr,
             database_url,
@@ -80,6 +89,7 @@ impl AppConfig {
             token_ttl_sec,
             cors_allowed_origin,
             judge_max_retries,
+            db_lock_wait_timeout_sec,
         })
     }
 }
@@ -125,6 +135,7 @@ mod tests {
         assert_eq!(config.token_ttl_sec, 43200);
         assert_eq!(config.cors_allowed_origin, "http://localhost:3000");
         assert_eq!(config.judge_max_retries, 2);
+        assert_eq!(config.db_lock_wait_timeout_sec, 5);
     }
 
     #[test]

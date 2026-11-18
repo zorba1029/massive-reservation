@@ -156,6 +156,7 @@ pub fn test_config() -> AppConfig {
         token_ttl_sec: 3600,
         cors_allowed_origin: "http://localhost:3000".to_string(),
         judge_max_retries: 2,
+        db_lock_wait_timeout_sec: 5,
     }
 }
 

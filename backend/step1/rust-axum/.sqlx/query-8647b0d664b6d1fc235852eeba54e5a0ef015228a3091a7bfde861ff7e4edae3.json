@@ -1,0 +1,54 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT e.class_id AS `class_id!: u64`, CAST(e.kind AS CHAR) AS `kind!: String`, r.id AS `reservation_id?: u64`, CAST(COALESCE(r.last_event_id = e.event_id, 0) AS SIGNED) AS `is_current!: i64` FROM reservation_events e LEFT JOIN reservations r ON r.class_id = e.class_id AND r.user_id = e.user_id WHERE e.complex_id = ? AND e.user_id = ? AND e.idem_key = ?",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "class_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | MULTIPLE_KEY | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind!: String",
+        "type_info": {
+          "type": "VarString",
+          "flags": "",
+          "max_size": 36
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reservation_id?: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "PRIMARY_KEY | UNSIGNED | AUTO_INCREMENT",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "is_current!: i64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | BINARY",
+          "max_size": 21
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "8647b0d664b6d1fc235852eeba54e5a0ef015228a3091a7bfde861ff7e4edae3"
+}

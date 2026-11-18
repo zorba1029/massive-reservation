@@ -42,9 +42,14 @@ pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<Cancel
     }
 
     // 멱등 확인: 같은 키로 이미 기록된 취소가 있으면 그 결과를 돌려준다.
+    // 단, 그 취소가 예약의 현재 상태일 때만이다. 그 뒤에 다시 예약했다면 옛 키로 "취소됨"을 돌려주지 않는다.
     let prior = sqlx::query!(
-        "SELECT class_id AS `class_id!: u64`, CAST(kind AS CHAR) AS `kind!: String` \
-         FROM reservation_events WHERE complex_id = ? AND user_id = ? AND idem_key = ?",
+        "SELECT e.class_id AS `class_id!: u64`, CAST(e.kind AS CHAR) AS `kind!: String`, \
+                CAST(r.last_event_id = e.event_id AS SIGNED) AS `is_current!: i64` \
+         FROM reservation_events e \
+         JOIN reservations r ON r.id = ? \
+         WHERE e.complex_id = ? AND e.user_id = ? AND e.idem_key = ?",
+        input.reservation_id,
         input.complex_id,
         input.user_id,
         input.idem_key
@@ -53,10 +58,12 @@ pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<Cancel
     .await
     .map_err(before_commit)?;
     if let Some(prior) = prior {
-        if prior.class_id != reservation.class_id || prior.kind != Outcome::Cancelled.as_str() {
-            return fail(tx, JudgeError::IdempotencyKeyReused).await;
+        let same_request =
+            prior.class_id == reservation.class_id && prior.kind == Outcome::Cancelled.as_str();
+        if same_request && prior.is_current != 0 {
+            return finish(tx, CancelResult::Cancelled { replayed: true }).await;
         }
-        return finish(tx, CancelResult::Cancelled { replayed: true }).await;
+        return fail(tx, JudgeError::IdempotencyKeyReused).await;
     }
 
     // 이미 취소된 예약의 재요청.
@@ -64,7 +71,16 @@ pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<Cancel
         return finish(tx, CancelResult::Cancelled { replayed: true }).await;
     }
 
-    // 마감 뒤에는 취소할 수 없다. DB의 시계로 판정한다.
+    // 좌석 반환. 이 행 잠금이 같은 반의 예약·취소를 줄 세운다.
+    let seat = sqlx::query!(
+        "UPDATE classes SET reserved = reserved - 1 WHERE id = ? AND reserved > 0",
+        reservation.class_id
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(before_commit)?;
+
+    // 마감 뒤에는 취소할 수 없다. 잠금을 기다리는 동안 마감됐을 수 있으므로 잠금을 잡은 뒤의 시각으로 판정한다.
     let closed = sqlx::query_scalar!(
         "SELECT CAST(NOW(6) >= close_at AS SIGNED) AS `closed!: i64` FROM rounds WHERE id = ?",
         reservation.round_id
@@ -80,15 +96,6 @@ pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<Cancel
         Some(_) => {}
     }
 
-    // 좌석 반환. 이 행 잠금이 같은 반의 예약·취소를 줄 세운다.
-    sqlx::query!(
-        "UPDATE classes SET reserved = reserved - 1 WHERE id = ? AND reserved > 0",
-        reservation.class_id
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(before_commit)?;
-
     // 잠금을 잡은 뒤 상태를 다시 확인한다. 그 사이에 다른 요청이 먼저 취소했을 수 있다.
     let status = sqlx::query_scalar!(
         "SELECT CAST(status AS CHAR) AS `status!: String` FROM reservations WHERE id = ? FOR UPDATE",
@@ -101,6 +108,10 @@ pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<Cancel
         // 위의 좌석 반환도 함께 되돌려진다.
         return finish(tx, CancelResult::Cancelled { replayed: true }).await;
     }
+    // 확정 상태인데 반환할 좌석이 없다면 카운터가 이미 어긋나 있다. 더 어긋나게 만들지 않고 멈춘다.
+    if seat.rows_affected() == 0 {
+        return fail(tx, JudgeError::Db(sqlx::Error::RowNotFound)).await;
+    }
 
     let event_id = Uuid::now_v7();
     sqlx::query!(
@@ -112,7 +123,7 @@ pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<Cancel
     .await
     .map_err(before_commit)?;
 
-    sqlx::query!(
+    let quota = sqlx::query!(
         "UPDATE user_round_quota SET reserved_count = reserved_count - 1 \
          WHERE round_id = ? AND user_id = ? AND reserved_count > 0",
         reservation.round_id,
@@ -121,6 +132,9 @@ pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<Cancel
     .execute(&mut *tx)
     .await
     .map_err(before_commit)?;
+    if quota.rows_affected() == 0 {
+        return fail(tx, JudgeError::Db(sqlx::Error::RowNotFound)).await;
+    }
 
     sqlx::query!(
         "DELETE FROM user_slots WHERE round_id = ? AND user_id = ? AND class_id = ?",
