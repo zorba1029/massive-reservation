@@ -1,0 +1,84 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT r.id AS `reservation_id!: u64`, r.class_id AS `class_id!: u64`, co.name AS `course_name!: String`, i.name AS `instructor_name!: String`, c.days_mask AS `days_mask!: u8`, c.start_block AS `start_block!: u8`, c.block_count AS `block_count!: u8` FROM reservations r JOIN classes c ON c.id = r.class_id JOIN courses co ON co.id = c.course_id JOIN instructors i ON i.id = c.instructor_id WHERE r.user_id = ? AND r.complex_id = ? AND r.status = 'CONFIRMED' ORDER BY r.class_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "reservation_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | PRIMARY_KEY | UNSIGNED | AUTO_INCREMENT",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "class_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | MULTIPLE_KEY | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "course_name!: String",
+        "type_info": {
+          "type": "VarString",
+          "flags": "NOT_NULL | NO_DEFAULT_VALUE",
+          "max_size": 400
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "instructor_name!: String",
+        "type_info": {
+          "type": "VarString",
+          "flags": "NOT_NULL | NO_DEFAULT_VALUE",
+          "max_size": 200
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "days_mask!: u8",
+        "type_info": {
+          "type": "Tiny",
+          "flags": "NOT_NULL | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 3
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "start_block!: u8",
+        "type_info": {
+          "type": "Tiny",
+          "flags": "NOT_NULL | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 3
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "block_count!: u8",
+        "type_info": {
+          "type": "Tiny",
+          "flags": "NOT_NULL | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 3
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "cdb75519273ee54aa5947b42812b784c9ca838abef8815524818ed2571eafb9c"
+}

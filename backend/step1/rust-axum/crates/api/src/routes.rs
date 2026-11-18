@@ -3,15 +3,18 @@
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use axum::extract::{MatchedPath, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::json;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::AppState;
-use crate::auth::{self, AuthUser};
+use crate::auth;
+use crate::handlers::{catalog, reservations};
 
 /// 부하의 종류를 알리는 요청 헤더. 평소 트래픽과 예약 폭주의 지연을 따로 보기 위해 쓴다.
 const TRAFFIC_HEADER: &str = "x-traffic-kind";
@@ -27,10 +30,49 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/time", get(server_time))
         .route("/metrics", get(metrics))
         .route("/api/v1/auth/login", post(auth::login))
-        .route("/api/v1/me/reservations", get(my_reservations))
+        .route(
+            "/api/v1/me/reservations",
+            get(reservations::my_reservations),
+        )
+        .route("/api/v1/rounds/current", get(catalog::current_round))
+        .route("/api/v1/rounds/{round_id}/classes", get(catalog::classes))
+        .route(
+            "/api/v1/rounds/{round_id}/availability",
+            get(catalog::availability),
+        )
+        .route(
+            "/api/v1/rounds/{round_id}/classes/{class_id}/reservations",
+            post(reservations::reserve),
+        )
+        .route(
+            "/api/v1/reservations/{reservation_id}",
+            delete(reservations::cancel),
+        )
         .layer(middleware::from_fn_with_state(state.clone(), track_request))
+        .layer(cors(&state.config.cors_allowed_origin))
         .with_state(state)
 }
+
+/// 화면(브라우저)이 이 API를 직접 호출할 수 있게 한다. 설정한 주소 하나만 허용한다.
+fn cors(allowed_origin: &str) -> CorsLayer {
+    let layer = CorsLayer::new()
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_headers([
+            AUTHORIZATION,
+            CONTENT_TYPE,
+            HeaderName::from_static("idempotency-key"),
+            HeaderName::from_static(TRAFFIC_HEADER),
+        ]);
+    match HeaderValue::from_str(allowed_origin) {
+        // 목록으로 주면 요청의 출처가 일치할 때만 허용 헤더를 돌려준다.
+        Ok(origin) => layer.allow_origin(AllowOrigin::list([origin])),
+        // 주소가 헤더 값으로 쓸 수 없는 문자열이면 어떤 출처도 허용하지 않는다.
+        Err(_) => layer,
+    }
+}
+
+/// 지표의 메서드 라벨. 일치하는 경로가 없는 요청은 `other`로 묶어 라벨 수가 늘어나지 않게 한다.
+const METHOD_OTHER: &str = "other";
 
 fn traffic_kind(headers: &HeaderMap) -> &'static str {
     headers
@@ -43,12 +85,15 @@ fn traffic_kind(headers: &HeaderMap) -> &'static str {
 
 /// 모든 요청의 건수와 응답 시간을 기록한다. 경로 라벨은 실제 경로가 아니라 경로 패턴이다.
 async fn track_request(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let method = request.method().as_str().to_owned();
-    let route = request
+    let matched = request
         .extensions()
         .get::<MatchedPath>()
-        .map(|path| path.as_str().to_owned())
-        .unwrap_or_else(|| ROUTE_UNMATCHED.to_owned());
+        .map(|path| path.as_str().to_owned());
+    let method = match matched {
+        Some(_) => request.method().as_str().to_owned(),
+        None => METHOD_OTHER.to_owned(),
+    };
+    let route = matched.unwrap_or_else(|| ROUTE_UNMATCHED.to_owned());
     let traffic = traffic_kind(request.headers());
     let started = Instant::now();
     let response = next.run(request).await;
@@ -97,9 +142,4 @@ async fn metrics(State(state): State<AppState>) -> Response {
         Ok(text) => text.into_response(),
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
-}
-
-/// `GET /api/v1/me/reservations` — Task 6에서 채운다.
-async fn my_reservations(_user: AuthUser) -> Response {
-    Json(json!({ "reservations": [] })).into_response()
 }

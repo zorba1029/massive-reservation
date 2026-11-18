@@ -3,6 +3,7 @@
 pub mod auth;
 mod config;
 pub mod error;
+mod handlers;
 pub mod judge;
 mod metrics;
 mod routes;
@@ -24,13 +25,18 @@ pub struct AppState {
     pub metrics: Arc<Metrics>,
     pub auth: Arc<TokenKeys>,
     pub config: Arc<AppConfig>,
+    pub judge: judge::Judge,
 }
 
 impl AppState {
     pub fn new(pool: MySqlPool, config: &AppConfig) -> Result<Self, prometheus::Error> {
+        let metrics = Arc::new(Metrics::new()?);
+        let judge =
+            judge::Judge::new(pool.clone(), config.judge_max_retries).with_metrics(metrics.clone());
         Ok(Self {
             pool,
-            metrics: Arc::new(Metrics::new()?),
+            metrics,
+            judge,
             auth: Arc::new(TokenKeys::new(&config.jwt_secret, config.token_ttl_sec)),
             config: Arc::new(config.clone()),
         })

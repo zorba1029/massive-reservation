@@ -1,0 +1,24 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT complex_id AS `complex_id!: u64` FROM rounds WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "complex_id!: u64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | MULTIPLE_KEY | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 20
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "67f946798035704e3585796d08ed4f12219c19297b114c03fa09577e3c3c6537"
+}
