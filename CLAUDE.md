@@ -18,7 +18,8 @@
 |---|---|
 | [PLAN.md](PLAN.md) | 전체 지도: 배경, 목표, 불변 조건, 구조, 세 단계의 개요 |
 | [docs/plans/step1-PLAN.md](docs/plans/step1-PLAN.md) | step 1: 장애 재현과 구조 개선 (단지 1개, 1,500 → 5천 명) |
-| [docs/plans/step1-part-a-foundation.md](docs/plans/step1-part-a-foundation.md) | step 1 Part A(기반)의 작업 단위 계획 |
+| [docs/plans/step1-part-a-foundation.md](docs/plans/step1-part-a-foundation.md) | step 1 Part A(기반)의 작업 단위 계획 (완료) |
+| [docs/plans/step1-part-b-features.md](docs/plans/step1-part-b-features.md) | step 1 Part B(예약 기능과 L1)의 작업 단위 계획 |
 | [docs/plans/step2-PLAN.md](docs/plans/step2-PLAN.md) | step 2: 여러 단지 동시, 수만 명 (초안) |
 | [docs/plans/step3-PLAN.md](docs/plans/step3-PLAN.md) | step 3: 300만 가입자 플랫폼 준비 (초안) |
 | `docs/reports/stepN/` | step별 측정 보고서 |
