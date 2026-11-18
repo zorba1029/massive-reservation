@@ -1,9 +1,9 @@
 {
   // rust-analyzer는 연 폴더의 최상위와 바로 아래 한 단계에서만 Cargo.toml을 찾는다.
-  // 워크스페이스가 더 깊은 곳에 있으므로 직접 알려 준다. step이 늘면 여기에 추가한다.
+  // 워크스페이스가 더 깊은 곳(step 폴더 안)에 있으므로 직접 알려 준다.
+  // step이 늘면 여기에 추가한다. 예: "step2/backend/rust-axum/Cargo.toml"
   "rust-analyzer.linkedProjects": [
-    "backend/common/rust/Cargo.toml",
-    "backend/step1/rust-axum/Cargo.toml"
+    "step1/backend/rust-axum/Cargo.toml"
   ],
   // 편집기 분석은 DB 없이 .sqlx/ 오프라인 데이터로 sqlx 매크로를 검사한다.
   "rust-analyzer.cargo.extraEnv": {

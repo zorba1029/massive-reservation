@@ -1,0 +1,13 @@
+{
+  // Zed의 rust-analyzer 설정. 내용은 .vscode/settings.json과 같다.
+  // step이 늘면 linkedProjects에 추가한다.
+  "lsp": {
+    "rust-analyzer": {
+      "initialization_options": {
+        "linkedProjects": ["step1/backend/rust-axum/Cargo.toml"],
+        "cargo": { "extraEnv": { "SQLX_OFFLINE": "true" } },
+        "check": { "command": "clippy" }
+      }
+    }
+  }
+}
