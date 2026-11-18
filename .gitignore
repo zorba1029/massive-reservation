@@ -1,0 +1,7 @@
+target/
+.env
+node_modules/
+loadtest/out/
+.DS_Store
+.superpowers/
+.omc/

@@ -1,0 +1,12 @@
+[workspace]
+resolver = "3"
+members = ["crates/domain", "crates/seeder", "crates/verifier"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"

@@ -1,0 +1,47 @@
+name: massive-reservation
+
+# 개발 환경 전체. 호스트에는 Docker, make, git만 필요하다.
+x-dev: &dev
+  build:
+    context: ./docker
+    dockerfile: dev.Dockerfile
+  image: massive-reservation-dev
+  volumes:
+    - ..:/workspace
+    - cargo-registry:/usr/local/cargo/registry
+    - cargo-target:/cargo-target
+  environment: &dev-env
+    CARGO_TARGET_DIR: /cargo-target
+    DATABASE_URL: mysql://root:root@mysql:3306/reservation
+
+services:
+  # cargo, sqlx, jq 등 도구 실행용. `docker compose run`으로만 쓴다.
+  dev:
+    <<: *dev
+    profiles: [tools]
+    working_dir: /workspace/backend
+
+  mysql:
+    image: mysql:8.4
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --default-time-zone=+00:00
+      - --max-connections=2000
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: reservation
+    ports:
+      - "${MYSQL_HOST_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  cargo-registry:
+  cargo-target:
+  mysql-data:
