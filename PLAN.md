@@ -215,25 +215,27 @@ DB 최종 방어선:
 
 | step | 질문 | 규모 | 상세 계획 |
 |---|---|---|---|
-| **1** | 1,500명에서 왜 무너졌는가? 어떤 개선이 얼마만큼 효과가 있는가? | 단지 1개, 1,500 → 5천 명 | [docs/plans/step1-PLAN.md](docs/plans/step1-PLAN.md) |
-| **2** | 문지기 구조가 여러 단지의 수만 명 동시 예약을 감당하는가? | 단지 7 → 30개 이상, 1만 → 5만 명 | [docs/plans/step2-PLAN.md](docs/plans/step2-PLAN.md) |
-| **3** | 300만 가입자 플랫폼에는 무엇이 더 필요한가? | 동시 10만 이상 | [docs/plans/step3-PLAN.md](docs/plans/step3-PLAN.md) |
+| **1** | 1,500명에서 왜 무너졌는가? 어떤 개선이 얼마만큼 효과가 있는가? | 단지 1개, 1,500 → 5천 명 | [step1/docs/PLAN.md](step1/docs/PLAN.md) |
+| **2** | 문지기 구조가 여러 단지의 수만 명 동시 예약을 감당하는가? | 단지 7 → 30개 이상, 1만 → 5만 명 | [docs/plans/step2-PLAN.md](docs/plans/step2-PLAN.md) (초안) |
+| **3** | 300만 가입자 플랫폼에는 무엇이 더 필요한가? | 동시 10만 이상 | [docs/plans/step3-PLAN.md](docs/plans/step3-PLAN.md) (초안) |
 
-- step 1의 앞부분은 기반 작업(저장소, 개발 환경, 스키마, 가상 데이터, 부하·검증 도구)이다: [docs/plans/step1-part-a-foundation.md](docs/plans/step1-part-a-foundation.md)
+- step마다 상세 계획과 보고서를 그 step의 폴더에 둔다(`stepN/docs/`). step 2·3의 초안은 그 step을 시작할 때 옮긴다.
 - step 2와 3의 상세 계획은 지금 아는 만큼 쓰고, 앞 step의 측정 결과로 확정할 부분을 `[step N 결과로 확정]`으로 표시한다.
-- 각 step은 "구현 → 부하 테스트 → 정합성 검증 → 보고서(`docs/reports/stepN/`)"로 끝난다. 보고서에는 **운영 시스템 권고**를 넣는다.
+- 각 step은 "구현 → 부하 테스트 → 정합성 검증 → 보고서(`stepN/docs/reports/`)"로 끝난다. 보고서에는 **운영 시스템 권고**를 넣는다.
 
 ### 모든 step 공통 통과 기준
 - 불변 조건 1~3 위반 0건 (검증 도구로 확인)
 - 업무상 거절과 `BUSY`를 제외한 오류율 0.1% 미만, `UNKNOWN`은 전부 최종 상태가 확인됨
 - 평소 트래픽의 p99와 오류율이 예약 폭주 전 대비 정해진 범위 안(기본: p99 20% 이내 악화, 오류율 증가 없음) — 문지기와 칸막이를 적용한 구성에 한함
 
-### 소스 코드는 step별로 나눈다 **[결정]**
-- step을 시작할 때 앞 step의 예약 API 코드를 **복사해서** 발전시킨다. 이전 step의 코드는 그대로 남아 언제든 다시 돌릴 수 있고, 폴더끼리 비교하면 무엇이 바뀌었는지 보인다.
-- **공용으로 두는 것**: 도메인 규칙, DB 스키마, 가상 데이터 생성기, 정합성 검증 도구, 부하 시나리오, 인프라 설정. 모든 step을 같은 부하와 같은 잣대로 재야 비교가 공정하기 때문이다.
-- 스키마는 공용이며 **추가만** 한다(컬럼·테이블 삭제나 의미 변경 금지). 그래야 이전 step의 서버가 계속 동작한다.
+### step은 독립된 프로젝트다 **[결정]**
+- step 하나가 폴더 하나(`step1/`, `step2/`, `step3/`)이고, 그 안에 백엔드, 화면, DB 스키마, DB 데이터, 실행 설정, 계획과 보고서가 모두 들어 있다.
+- 다음 step은 앞 step의 폴더를 **통째로 복사해서** 시작한다. 이전 step은 그대로 남아 언제든 다시 돌릴 수 있고, 폴더끼리 비교하면 무엇이 바뀌었는지 보인다.
+- step끼리는 아무것도 공유하지 않는다. 그래서 step마다 DB 스키마를 자유롭게 바꿀 수 있고(계정 300만 개를 다루는 step 2부터는 테이블 분할처럼 "추가만으로는 안 되는" 변경이 필요할 수 있다), Docker 프로젝트 이름과 호스트 포트가 달라 여러 step을 나란히 띄워 비교할 수 있다.
+- **공용으로 두는 것은 `shared/`뿐이다**: 부하 시나리오(k6), 보고서 형식, 개발용 이미지. 모든 step의 성능을 같은 부하와 같은 형식으로 재기 위해서다.
+- 정합성 검증 도구는 step마다 복사되지만 **검사 항목은 같아야 한다**. 스키마에 따라 구현이 달라져도 검사의 이름과 뜻은 유지한다.
 - 한 step 안의 구성 비교(step 1의 L0~L5)는 폴더를 나누지 않고 **설정으로 켜고 끈다**. 한 번에 하나만 바꿔 비교해야 하기 때문이다.
-- 이전 step의 코드는 완료 후 고치지 않는다. 버그를 발견하면 보고서에 기록하고, 측정 결과에 영향을 주는 경우에만 고친 뒤 다시 측정한다.
+- 완료된 step의 코드는 고치지 않는다. 버그를 발견하면 보고서에 기록하고, 측정 결과에 영향을 주는 경우에만 고친 뒤 다시 측정한다.
 
 ## 9. 테스트와 측정
 
@@ -265,30 +267,33 @@ DB 최종 방어선:
 
 ```
 massive-reservation/
-├── PLAN.md, CLAUDE.md, discuss.md, Makefile
-├── backend/
-│   ├── common/rust/             # 공용 Cargo 워크스페이스
-│   │   ├── crates/domain/       #   규칙, 타입 (입출력 없음)
-│   │   ├── crates/seeder/       #   가상 데이터 생성, 예열
-│   │   ├── crates/verifier/     #   정합성 검증 도구
-│   │   └── migrations/          #   DB 스키마 (공용, 추가만)
-│   ├── step1/rust-axum/         # step 1의 예약 API (Cargo 워크스페이스)
-│   ├── step2/rust-axum/         # step 1을 복사해 발전
-│   └── step3/rust-axum/
-├── frontend/
-│   └── nextjs/                  # 화면. step 간 차이가 작아 하나로 시작하고, 필요하면 step별로 나눈다
-├── loadtest/                    # k6 시나리오 (공용)
-├── infra/                       # Docker Compose, 개발용 이미지, Grafana (공용, step별 프로필)
-├── scenarios/                   # 가상 데이터·부하 규모 설정
-└── docs/
-    ├── plans/                   # step별 상세 계획
-    ├── reports/step1/ ...       # step별 측정 보고서
-    └── archive/                 # 이전 개정
+├── PLAN.md, CLAUDE.md, discuss.md
+├── Makefile                     # 모든 대상을 step 폴더로 넘긴다 (make <대상> STEP=step1)
+├── docs/                        # 전체 계획, step 2·3 초안, 이전 개정
+├── shared/                      # 모든 step이 같은 잣대로 쓰는 것
+│   ├── loadtest/                #   k6 부하 시나리오
+│   ├── scripts/                 #   보고서 작성
+│   └── docker/                  #   개발용 이미지
+├── step1/                       # step 하나가 프로젝트 하나
+│   ├── Makefile, docker-compose.yml
+│   ├── backend/
+│   │   ├── rust-axum/           #   Cargo 워크스페이스: domain, api, seeder, verifier
+│   │   └── migrations/          #   이 step의 DB 스키마
+│   ├── frontend/nextjs/         #   이 step의 화면
+│   ├── infra/                   #   Prometheus, Grafana 설정
+│   ├── scenarios/               #   가상 데이터 설정
+│   ├── scripts/                 #   이 step의 확인 스크립트
+│   ├── docs/                    #   계획(PLAN.md, plans/)과 보고서(reports/)
+│   ├── data/mysql/              #   DB 데이터 (git에 넣지 않는다)
+│   └── out/                     #   부하 테스트·검증 산출물 (git에 넣지 않는다)
+├── step2/                       # step1을 복사해 발전
+└── step3/
 ```
 
-- `backend/`, `frontend/` 아래에는 개발 노트(`notes/`)나 실험용 디렉터리를 자유롭게 둘 수 있다 **[결정]**.
+- `stepN/backend/`, `stepN/frontend/` 아래에는 개발 노트(`notes/`)나 실험용 디렉터리를 자유롭게 둘 수 있다 **[결정]**.
 - 개발·빌드·테스트·부하 테스트를 모두 Docker 안에서 실행한다. 호스트에는 Docker, make, git만 있으면 된다 **[결정]**.
-- Make 대상은 `STEP` 변수로 대상 step을 고른다(기본값은 진행 중인 step). 두 step의 서버를 나란히 띄워 같은 부하로 비교할 수 있게 한다.
+- **DB 데이터는 step 폴더 안에 둔다**(`stepN/data/mysql/`) **[결정]**. 눈에 보이고, step별로 나뉘며, 폴더를 지우면 초기화된다. macOS에서는 Docker 전용 볼륨보다 디스크 쓰기가 느릴 수 있으므로 보고서에 이 조건을 적는다.
+- Docker 프로젝트 이름은 `massive-reservation-<step>`, 호스트 포트는 step 번호에 따라 100씩 띄운다(step1: 화면 3000, API 8080, Grafana 3001, Prometheus 9090, MySQL 3306). 포트는 이 컴퓨터에서만 접속할 수 있게 연다.
 
 ## 12. 운영에서 확인이 필요한 것
 

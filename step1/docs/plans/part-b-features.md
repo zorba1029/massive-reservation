@@ -1,5 +1,7 @@
 # Step 1 Part B — 예약 기능과 L1 Implementation Plan
 
+> 이 문서는 완료된 작업의 기록이다. 경로는 작성 당시의 것이며(`backend/step1/…`, `frontend/nextjs/…`, `infra/…`), 지금의 구조는 [CLAUDE.md](../../../CLAUDE.md)의 "저장소 구조"를 따른다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 화면에서 로그인하고, 강좌와 잔여석을 보고, 예약·취소할 수 있게 한다. 판정은 MySQL의 짧은 트랜잭션(구성 L1)이며, 마지막 한 자리 경쟁을 포함한 동시 실행 테스트가 불변 조건을 지키는 것을 보인다.
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Rust 1.100, Axum 0.8, sqlx 0.8(MySQL), `jsonwebtoken`, `argon2`, `uuid`(v7), `tower-http`(CORS), Next.js(App Router, TypeScript), Vitest, Docker Compose.
 
-**Spec:** [PLAN.md](../../PLAN.md)(개정 2) 3장(규칙·응답 종류), 6.1(예약 흐름의 4번 "확정"), 6.4(스키마), 6.5(인증·화면). [step1-PLAN.md](step1-PLAN.md) 4장(기능), 9장의 "B 기능과 L1". 작업 지침은 [CLAUDE.md](../../CLAUDE.md).
+**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) 3장(규칙·응답 종류), 6.1(예약 흐름의 4번 "확정"), 6.4(스키마), 6.5(인증·화면). [step1-PLAN.md](../PLAN.md) 4장(기능), 9장의 "B 기능과 L1". 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
 
 ## Global Constraints
 

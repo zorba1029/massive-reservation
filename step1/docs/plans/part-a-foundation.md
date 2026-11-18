@@ -1,5 +1,7 @@
 # Step 1 Part A — 기반 Implementation Plan
 
+> 이 문서는 완료된 작업의 기록이다. 경로는 작성 당시의 것이며(`backend/step1/…`, `frontend/nextjs/…`, `infra/…`), 지금의 구조는 [CLAUDE.md](../../../CLAUDE.md)의 "저장소 구조"를 따른다.
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 명령 하나(`make smoke`)로 로컬 환경을 띄우고, 가상 데이터를 넣고, 빈 부하 테스트와 정합성 검증을 돌려 보고서를 얻는 기반을 만든다.
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Rust 1.100 (edition 2024), Axum, Tokio, sqlx(MySQL), clap, serde, `metrics` + `metrics-exporter-prometheus`, MySQL 8.4, k6, Prometheus, Grafana, Docker Compose v5, GNU Make. **모든 도구는 Docker 컨테이너 안에서 실행한다.**
 
-**Spec:** [PLAN.md](../../PLAN.md)(개정 2) — 3장(도메인·규칙), 4장(부하 모델), 6.4(MySQL 설계), 9장(측정), 11장(저장소 구조). 그리고 [step1-PLAN.md](step1-PLAN.md) — 이 문서는 그 9장의 "A 기반"에 해당한다. 작업 지침은 [CLAUDE.md](../../CLAUDE.md).
+**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) — 3장(도메인·규칙), 4장(부하 모델), 6.4(MySQL 설계), 9장(측정), 11장(저장소 구조). 그리고 [step1-PLAN.md](../PLAN.md) — 이 문서는 그 9장의 "A 기반"에 해당한다. 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
 
 ## Global Constraints
 

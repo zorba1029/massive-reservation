@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # 부하 테스트 결과 보고서를 만든다. dev 컨테이너 안에서 실행한다.
 # 사용법: report.sh <step> <name>
-# 입력: loadtest/out/summary.json(k6), loadtest/out/verify.json(정합성 검증), 시나리오 설정 파일
+# 입력: <step>/out/summary.json(k6), <step>/out/verify.json(정합성 검증), <step>의 시나리오 설정 파일
+# 출력: <step>/docs/reports/<name>.md
 set -euo pipefail
 
 step="${1:?step이 필요하다 (예: step1)}"
 name="${2:?보고서 이름이 필요하다 (예: smoke)}"
-root=/workspace
-summary="$root/loadtest/out/summary.json"
-verify="$root/loadtest/out/verify.json"
+root="/workspace/$step"
+summary="$root/out/summary.json"
+verify="$root/out/verify.json"
 scenario="$root/${SCENARIO:-scenarios/step1_base.toml}"
-out_dir="$root/docs/reports/$step"
+out_dir="$root/docs/reports"
 out="$out_dir/$name.md"
 
 if [ ! -s "$scenario" ]; then
@@ -129,5 +130,5 @@ fi
   fi
 } > "$out"
 
-echo "보고서: docs/reports/$step/$name.md ($verdict)"
+echo "보고서: $step/docs/reports/$name.md ($verdict)"
 [ "$verdict" = "통과" ]

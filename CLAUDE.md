@@ -10,51 +10,75 @@
 
 - **현재 단계: step 1 Part B(예약 기능과 L1) 완료, Part C(부하 시나리오 완성) 시작 전.**
 - 지금 되는 것: 로그인, 강좌 목록과 잔여석, 예약·취소, 내 예약, 평소 기능, 관리 기능, 화면. 판정은 MySQL 트랜잭션(구성 L1)이다. 문지기(Redis), 동시 처리 상한, 조회 캐시, 연결 풀 분리는 아직 없다.
-- step 1의 남은 부분(C~G)은 [docs/plans/step1-PLAN.md](docs/plans/step1-PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
+- step 1의 남은 부분(C~G)은 [step1/docs/PLAN.md](step1/docs/PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
 - 단계가 바뀌면 이 항목과 아래 "명령" 절을 갱신한다.
+
+## 저장소 구조: step은 독립된 프로젝트다 (§8, §11)
+
+```
+massive-reservation/
+├── PLAN.md, CLAUDE.md, discuss.md, Makefile(step 폴더로 넘기는 얇은 파일)
+├── docs/                    전체 계획, step 2·3 초안, 보관 문서
+├── shared/                  모든 step이 같은 잣대로 쓰는 것
+│   ├── loadtest/            k6 부하 시나리오
+│   ├── scripts/report.sh    보고서 작성
+│   └── docker/              개발용 이미지
+└── step1/                   step 하나가 프로젝트 하나
+    ├── Makefile, docker-compose.yml
+    ├── backend/rust-axum/   Cargo 워크스페이스: domain, api, seeder, verifier
+    ├── backend/migrations/  이 step의 DB 스키마
+    ├── frontend/nextjs/     이 step의 화면
+    ├── infra/               Prometheus, Grafana 설정
+    ├── scenarios/           가상 데이터 설정
+    ├── scripts/             이 step의 확인 스크립트(e2e)
+    ├── docs/                이 step의 계획(PLAN.md, plans/)과 보고서(reports/)
+    ├── data/mysql/          DB 데이터 (git에 넣지 않는다)
+    └── out/                 부하 테스트·검증 산출물 (git에 넣지 않는다)
+```
+
+- **다음 step은 앞 step 폴더를 통째로 복사해 시작한다**(`data/`, `out/`, `node_modules` 제외). 폴더 이름만 `step2`로 바꾸면 Docker 프로젝트 이름(`massive-reservation-step2`)과 호스트 포트(+100)가 따라온다. 그 뒤 시나리오 파일 이름 등 `step1`이 들어간 곳을 고친다.
+- **step끼리는 아무것도 공유하지 않는다**: 코드, DB 스키마(마이그레이션), DB 데이터, 화면, 실행 설정이 모두 step 안에 있다. 그래서 step마다 스키마를 자유롭게 바꿀 수 있고, 여러 step을 나란히 띄워 비교할 수 있다.
+- **`shared/`만 예외다.** 부하 시나리오와 보고서 형식은 모든 step을 같은 잣대로 재기 위해 함께 쓴다. `shared/`를 고칠 때는 이전 step이 여전히 같은 방식으로 측정되는지 확인한다. step마다 달라야 하는 시나리오는 `shared/loadtest/scenarios/`에 파일을 따로 둔다.
+- **완료된 step의 코드는 고치지 않는다.** 버그를 발견하면 보고서에 기록하고, 측정 결과에 영향을 주는 경우에만 고친 뒤 다시 측정한다. 개선은 다음 step 폴더에서 한다.
+- **정합성 검증 도구는 step마다 복사되지만 검사 항목은 같아야 한다.** 스키마가 달라져 구현이 바뀌더라도, 검사 이름과 뜻(정원, 중복, 상한, 시간 겹침, 이벤트 기록 일치 등)은 유지한다. 검사를 빼면 step 간 비교가 무너진다.
+- **한 step 안의 구성 비교(step 1의 L0~L5)는 폴더를 나누지 않고 설정으로 켜고 끈다.**
 
 ## 문서 지도
 
 | 문서 | 내용 |
 |---|---|
 | [PLAN.md](PLAN.md) | 전체 지도: 배경, 목표, 불변 조건, 구조, 세 단계의 개요 |
-| [docs/plans/step1-PLAN.md](docs/plans/step1-PLAN.md) | step 1: 장애 재현과 구조 개선 (단지 1개, 1,500 → 5천 명) |
-| [docs/plans/step1-part-a-foundation.md](docs/plans/step1-part-a-foundation.md) | step 1 Part A(기반)의 작업 단위 계획 (완료) |
-| [docs/plans/step1-part-b-features.md](docs/plans/step1-part-b-features.md) | step 1 Part B(예약 기능과 L1)의 작업 단위 계획 (완료) |
-| [docs/plans/step2-PLAN.md](docs/plans/step2-PLAN.md) | step 2: 여러 단지 동시, 수만 명 (초안) |
+| [step1/docs/PLAN.md](step1/docs/PLAN.md) | step 1: 장애 재현과 구조 개선 (단지 1개, 1,500 → 5천 명) |
+| [step1/docs/plans/part-a-foundation.md](step1/docs/plans/part-a-foundation.md) | step 1 Part A(기반)의 작업 단위 계획 (완료) |
+| [step1/docs/plans/part-b-features.md](step1/docs/plans/part-b-features.md) | step 1 Part B(예약 기능과 L1)의 작업 단위 계획 (완료) |
+| `step1/docs/reports/` | step 1의 측정 보고서와 화면 확인 기록 |
+| [docs/plans/step2-PLAN.md](docs/plans/step2-PLAN.md) | step 2: 여러 단지 동시, 수만 명 (초안. step 2를 시작하면 `step2/docs/PLAN.md`로 옮긴다) |
 | [docs/plans/step3-PLAN.md](docs/plans/step3-PLAN.md) | step 3: 300만 가입자 플랫폼 준비 (초안) |
-| `docs/reports/stepN/` | step별 측정 보고서 |
 | [docs/archive/PLAN-rev1.md](docs/archive/PLAN-rev1.md) | 이전 설계. Redis 판정 방식(방식 A)의 상세 설계로만 쓴다 |
 | [discuss.md](discuss.md) | 외부 검토 논의 |
 
+Part A·B의 작업 단위 계획은 작성 당시의 경로(`backend/step1/…`, `frontend/nextjs/…`)를 쓴다. 지금의 경로는 위 구조를 따른다.
+
 ## 기술 스택
 
-- 프런트엔드: Next.js 16 (App Router), TypeScript, Vitest — `frontend/nextjs/`. 이 버전은 이전 버전과 다른 점이 많다. 코드를 쓰기 전에 `frontend/nextjs/AGENTS.md`의 안내대로 `node_modules/next/dist/docs/`의 해당 문서를 읽는다.
-- 백엔드: Rust, Axum, Tokio, sqlx
-  - 공용: `backend/common/rust/` — 도메인 규칙, DB 스키마, 가상 데이터 생성기, 정합성 검증 도구
-  - step별 예약 API: `backend/step1/rust-axum/`, `backend/step2/rust-axum/`, …
+- 프런트엔드: Next.js 16 (App Router), TypeScript, Vitest — `step1/frontend/nextjs/`. 이 버전은 이전 버전과 다른 점이 많다. 코드를 쓰기 전에 그 폴더의 `AGENTS.md` 안내대로 `node_modules/next/dist/docs/`의 해당 문서를 읽는다.
+- 백엔드: Rust, Axum, Tokio, sqlx — `step1/backend/rust-axum/` (크레이트: `domain` 순수 규칙, `api` 예약 API, `seeder` 가상 데이터, `verifier` 정합성 검증)
 - 저장소: MySQL 8.4, Redis(step 1 후반, 문지기용 단일 노드)
-- 부하 테스트: k6 — `loadtest/`
-- 개발 환경: 전부 Docker Compose — `infra/`
+- 부하 테스트: k6 — `shared/loadtest/`
+- 개발 환경: 전부 Docker Compose — `step1/docker-compose.yml`
 - Kafka, Redis Cluster는 측정으로 필요가 입증될 때만 넣는다(step 3에서 판단). (§7)
-
-## step별 소스 규칙 (§8)
-
-- **step을 시작할 때 앞 step의 예약 API 코드를 복사해 발전시킨다.** 예: `backend/step1/rust-axum/` → `backend/step2/rust-axum/`.
-- **완료된 step의 코드는 고치지 않는다.** 버그를 발견하면 보고서에 기록하고, 측정 결과에 영향을 주는 경우에만 고친 뒤 다시 측정한다. 개선은 다음 step 폴더에서 한다.
-- **공용 코드는 모든 step이 쓴다.** `backend/common/rust/`, `loadtest/`, `infra/`, `scenarios/`를 고칠 때는 이전 step의 서버가 계속 동작하고 같은 잣대로 측정되는지 확인한다.
-- **DB 스키마는 추가만 한다.** 컬럼·테이블을 지우거나 의미를 바꾸지 않는다.
-- **한 step 안의 구성 비교(step 1의 L0~L5)는 폴더를 나누지 않고 설정으로 켜고 끈다.**
-- Make 대상은 `STEP` 변수로 대상 step을 고른다.
 
 ## 개발 환경 규칙
 
 - **모든 것을 Docker 안에서 실행한다.** cargo, sqlx, node, k6 등을 호스트에서 직접 실행하지 않는다. 호스트에는 Docker, make, git만 필요하다. (§11)
-- 작업은 Make 대상으로 실행한다(내부적으로 `docker compose -f infra/docker-compose.yml run --rm -w <워크스페이스> dev ...`). 새 도구가 필요하면 호스트에 설치하지 말고 이미지나 compose 서비스에 추가한다.
+- 작업은 Make 대상으로 실행한다. 저장소 최상위에서 `make <대상> STEP=step1`(기본 step1)이나, step 폴더 안에서 `make <대상>`. 새 도구가 필요하면 호스트에 설치하지 말고 이미지나 compose 서비스에 추가한다.
+- `docker compose`를 직접 쓰지 않는다. 프로젝트 이름과 포트를 Makefile이 정해서 넘기기 때문이다.
 - 컨테이너끼리는 서비스 이름으로 통신한다(`mysql:3306`, `api:8080`).
-- 소스 코드는 `backend/common/rust/`, `backend/stepN/rust-axum/`, `frontend/nextjs/` 안에만 둔다. `backend/`, `frontend/` 아래에는 개발 노트(`notes/`)나 실험용 디렉터리를 자유롭게 둘 수 있다.
-- `target/`과 cargo 레지스트리는 바인드 마운트가 아니라 이름 있는 볼륨에 둔다(macOS의 Docker에서 바인드 마운트 빌드는 매우 느리다).
+- 소스 코드는 `stepN/backend/rust-axum/`, `stepN/frontend/nextjs/` 안에만 둔다. `stepN/backend/`, `stepN/frontend/` 아래에는 개발 노트(`notes/`)나 실험용 디렉터리를 자유롭게 둘 수 있다.
+- **DB 데이터는 `stepN/data/mysql/`에 있다**(프로젝트 폴더 안의 바인드 마운트). macOS에서는 Docker 전용 볼륨보다 디스크 쓰기가 느릴 수 있으므로, 보고서에 이 조건을 적고 수치는 구성 간 비교용으로만 쓴다.
+- Rust 빌드 산출물(`target/`)과 cargo 레지스트리는 이름 있는 Docker 볼륨에 두고 모든 step이 함께 쓴다(macOS에서 바인드 마운트 빌드는 매우 느리다).
 - sqlx: 쿼리를 바꾸면 DB를 띄운 상태에서 `make sqlx-prepare`로 `.sqlx/`를 갱신해 함께 커밋한다. DB 없이 빌드하는 곳은 `SQLX_OFFLINE=true`.
+- 마이그레이션은 `stepN/backend/migrations/`에 있다. 이미 적용한 파일을 고쳤으면 `make reset` 후 다시 적용한다.
 
 ## 절대 깨면 안 되는 것 (불변 조건, §2)
 
@@ -68,10 +92,10 @@
 
 ## 아키텍처 규칙
 
-- **기본 구조는 문지기 구조다** (§5, §6): MySQL이 판정하고, 그 앞에서 Redis 입장 토큰과 동시 처리 상한으로 거른다. Redis 판정 방식(방식 A)은 step 2의 비교 실험용(`backend/step2/rust-axum-redis-judge/`)이며, 요청 없이 기본 경로에 넣지 않는다.
+- **기본 구조는 문지기 구조다** (§5, §6): MySQL이 판정하고, 그 앞에서 Redis 입장 토큰과 동시 처리 상한으로 거른다. Redis 판정 방식(방식 A)은 step 2의 비교 실험용(`step2/backend/rust-axum-redis-judge/`)이며, 요청 없이 기본 경로에 넣지 않는다.
 - **DB가 진실이고 토큰은 근사값이다** (§6.2): Redis의 값으로 예약을 확정하지 않는다. 토큰이 틀려도 불변 조건이 깨지지 않아야 한다. 토큰은 주기적으로 DB 기준으로 다시 맞춘다.
 - **판정은 원자적으로** (§6.1): 멱등 키 확인, 오픈 여부, 정원·중복·상한·시간 겹침 확인, 기록은 하나의 MySQL 트랜잭션이다. 좌석은 조건부 갱신(`reserved < capacity`)의 영향 행 수로 판정한다. "읽고 → 판단하고 → 쓰는" 코드를 애플리케이션에서 나누어 작성하지 않는다.
-- **잠금 순서** (step1-part-b 계획): 모든 판정 트랜잭션은 `classes` → `reservations` → `user_round_quota` → `user_slots` → `reservation_events` 순서로 잠근다. 없는 행을 잠금 읽기(`FOR UPDATE`)로 먼저 찾지 않는다(색인의 빈 구간이 잠겨 다른 반의 요청과 교착한다). 먼저 넣어 보고 중복이면 읽는다.
+- **잠금 순서** (step1/docs/plans/part-b-features.md): 모든 판정 트랜잭션은 `classes` → `reservations` → `user_round_quota` → `user_slots` → `reservation_events` 순서로 잠근다. 없는 행을 잠금 읽기(`FOR UPDATE`)로 먼저 찾지 않는다(색인의 빈 구간이 잠겨 다른 반의 요청과 교착한다). 먼저 넣어 보고 중복이면 읽는다.
 - **멱등 키** : 같은 키의 재요청은, 그 키의 이벤트가 예약의 현재 상태(`reservations.last_event_id`)일 때만 이전 결과를 돌려준다. 아니면 `IDEMPOTENCY_KEY_REUSED`. 클라이언트는 작업마다 새 키를 만들고, 같은 작업을 다시 보낼 때만 같은 키를 쓴다. 판정에 들어간 뒤 거절할 때는 같은 키의 확정이 먼저 커밋됐는지 다시 확인한다.
 - **판정 코드를 고치면** 동시 실행 테스트를 반복해서 돌린다: `make shell`에서 `cargo test -p api --test judge_concurrency -- --test-threads=1`을 20회.
 - **시간 초과는 "실패"가 아니라 "모름"이다** (§6.1): 결과를 확인하지 못한 요청의 토큰은 돌려주지 않고 `UNKNOWN`을 응답한다. 업무상 거절일 때만 토큰을 돌려준다. 취소는 커밋된 뒤에 토큰을 돌려준다.
@@ -89,11 +113,11 @@
 
 ## 실험 규칙
 
-- **한 번에 하나만 바꾼다** (step1-PLAN 5장): step 1의 구성 L0~L5는 설정으로 켜고 끌 수 있게 만들어, 같은 부하로 구성 간 비교가 가능해야 한다.
+- **한 번에 하나만 바꾼다** (step1/docs/PLAN.md 5장): step 1의 구성 L0~L5는 설정으로 켜고 끌 수 있게 만들어, 같은 부하로 구성 간 비교가 가능해야 한다.
 - **현재 시스템을 닮은 기준선(L0)을 유지한다**: 일부러 나쁘게 만든 경로이므로 "고치지" 않는다. 운영에서 확인되지 않은 항목은 `[가정]`으로 표시한다.
 - **부하 테스트는 세 흐름을 함께 돌린다** (§4): 평소 트래픽, 조회 폭주, 예약 폭주. 예약만 돌린 결과로 결론을 내지 않는다.
 - **사실과 가정을 구분한다**: 운영에서 확인한 값은 `[사실]`, 추정은 `[가정]`. 운영 기록을 받으면 가정을 교체한다(§12).
-- 현재 step에 속하지 않는 기술을 미리 넣지 않는다. 다음 step으로 넘어가려면 그 step 상세 계획의 통과 기준을 채우고 `docs/reports/stepN/`에 보고서를 남긴다.
+- 현재 step에 속하지 않는 기술을 미리 넣지 않는다. 다음 step으로 넘어가려면 그 step 상세 계획의 통과 기준을 채우고 `stepN/docs/reports/`에 보고서를 남긴다.
 
 ## 코드 규칙
 
@@ -114,12 +138,12 @@
 
 ## 명령
 
-모두 저장소 최상위에서 실행한다. 전체 목록은 `make help`.
+저장소 최상위에서 실행한다(기본 대상은 step1, 다른 step은 `STEP=step2`). step 폴더 안에서 실행해도 같다. 전체 목록은 `make help`, 접속 주소는 `make ports`.
 
 | 명령 | 하는 일 |
 |---|---|
 | `make up` / `make down` | MySQL과 관측 도구(Prometheus, Grafana) 기동 / 중지 |
-| `make reset` | 컨테이너와 DB 데이터 삭제 (빌드 캐시는 유지) |
+| `make reset` | 컨테이너를 내리고 이 step의 DB 데이터(`data/mysql`) 삭제 (빌드 캐시는 유지) |
 | `make migrate` | DB 스키마 적용 |
 | `make seed` | 가상 데이터 생성. 다시 만들려면 `SEED_ARGS=--reset`, 설정은 `SCENARIO=scenarios/<파일>.toml` |
 | `make api` / `make api-stop` / `make api-logs` | 현재 step의 예약 API 기동 / 중지 / 로그 |
@@ -128,18 +152,18 @@
 | `make sqlx-prepare` | sqlx 오프라인 데이터 갱신 (쿼리를 바꾼 뒤) |
 | `make loadtest` | 부하 테스트. 예: `make loadtest USERS=200 BG_RPS=100` |
 | `make verify` | 정합성 검증. 위반이 있으면 종료 코드 2 |
-| `make report` | 마지막 부하 테스트와 검증 결과로 `docs/reports/<step>/<이름>.md` 작성 |
+| `make report` | 마지막 부하 테스트와 검증 결과로 `<step>/docs/reports/<이름>.md` 작성 |
 | `make smoke` | 한 번에: 스키마 → 가상 데이터 → API → 부하 테스트 → 검증 → 보고서 |
 | `make e2e` | 예약 전체 흐름 확인: 열린 회차로 가상 데이터 → API → 로그인·예약·취소 → 정합성 검증 |
 | `make web` / `make web-stop` | 화면(Next.js) 기동 / 중지 — `localhost:3000` |
 | `make web-test` / `make web-lint` / `make web-install` | 화면 단위 테스트 / 형식·타입 검사 / 의존성 설치 |
-| `make shell` / `make shell-common` / `make db` | step 워크스페이스 셸 / 공용 워크스페이스 셸 / MySQL 클라이언트 |
+| `make shell` / `make db` | 백엔드 워크스페이스 셸 / MySQL 클라이언트 |
+| `make ports` | 이 step의 접속 주소 |
 
-- 대상 step은 `STEP` 변수로 고른다(기본 `step1`). 예: `make api STEP=step2`.
-- 특정 테스트만 돌릴 때: `make shell-common` 또는 `make shell`로 들어가 `cargo test -p <크레이트> --test <이름>`.
-- 화면에서 직접 써 보려면: `make seed SEED_ARGS=--reset SCENARIO=scenarios/step1_dev.toml`(회차가 열려 있는 작은 단지) → `make api` → `make web`. 가상 계정은 `c1_u2`(관리자는 `c1_u1`), 비밀번호 `test-password`.
+- 호스트 포트는 step 번호에 따라 100씩 띄운다: step1은 화면 3000·API 8080·Grafana 3001·Prometheus 9090·MySQL 3306, step2는 각각 +100. 그래서 두 step을 나란히 띄울 수 있다.
+- 특정 테스트만 돌릴 때: `make shell`로 들어가 `cargo test -p <크레이트> --test <이름>`.
+- 화면에서 직접 써 보려면: `make seed SEED_ARGS=--reset SCENARIO=scenarios/step1_dev.toml`(회차가 열려 있는 작은 단지. 기존 DB 데이터를 지운다) → `make api` → `make web`. 가상 계정은 `c1_u2`(관리자는 `c1_u1`), 비밀번호 `test-password`.
 - 접속 주소: 화면 `localhost:3000`, 예약 API `localhost:8080`, Prometheus `localhost:9090`, Grafana `localhost:3001`(대시보드 "Reservation Overview"). 포트가 겹치면 `.env.example`을 `.env`로 복사해 바꾼다.
-- 마이그레이션 파일을 바꾸면 `make reset` 후 다시 적용한다(이미 적용된 파일은 수정하지 않고 새 파일을 추가하는 것이 원칙이다).
 - Claude Code의 샌드박스 안에서는 git 쓰기와 Docker 접속이 막힌다. `git commit`과 `make`(docker) 명령은 샌드박스 밖에서 실행해야 한다.
 
 ## 범위 밖 (요청 없이 구현하지 않는다)

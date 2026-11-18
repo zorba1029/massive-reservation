@@ -1,8 +1,10 @@
 target/
 .env
 node_modules/
-loadtest/out/
+.next/
 .DS_Store
 .superpowers/
 .omc/
+# step별 DB 데이터와 측정 산출물
 data/
+out/

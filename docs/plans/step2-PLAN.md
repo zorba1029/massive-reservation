@@ -1,6 +1,6 @@
 # Step 2 상세 계획 — 여러 단지 동시, 수만 명
 
-전체 지도: [PLAN.md](../../PLAN.md) · 앞 단계: [step1-PLAN.md](step1-PLAN.md) · 상태: 초안 · 작성 2026-11-18
+전체 지도: [PLAN.md](../../PLAN.md) · 앞 단계: [step1-PLAN.md](../../step1/docs/PLAN.md) · 상태: 초안 · 작성 2026-11-18
 
 `[step 1 결과로 확정]` 표시가 붙은 항목은 step 1의 측정 결과를 보고 수치나 방식을 정한다. 이 문서는 step 2를 시작할 때 한 번 개정한다.
 
@@ -47,7 +47,7 @@
 
 ## 4. 구조 변화
 
-step 1의 코드를 `backend/step2/rust-axum/`으로 복사해 시작한다.
+step 1의 폴더를 `step2/`로 통째로 복사해 시작한다(DB 데이터와 산출물 제외).
 
 ### 4.1 예약 API 여러 대
 - 부하 분산 장치 뒤에 예약 API를 여러 대 둔다(Docker Compose에서 복제, 부하 분산은 nginx 또는 traefik **[제안]**).
@@ -81,7 +81,7 @@ step 1의 코드를 `backend/step2/rust-axum/`으로 복사해 시작한다.
 
 ## 5. 방식 A 비교 실험
 
-- 위치: `backend/step2/rust-axum-redis-judge/` (문지기 구조 코드를 복사해 판정 부분만 바꾼다).
+- 위치: `step2/backend/rust-axum-redis-judge/` (문지기 구조 코드를 복사해 판정 부분만 바꾼다).
 - 설계: [docs/archive/PLAN-rev1.md](../archive/PLAN-rev1.md)의 6.2~6.4, 6.8에 [discuss.md](../../discuss.md)의 수정 세 가지를 적용한다.
   1. 확정 응답은 같은 단지의 앞선 이벤트가 빈칸 없이 모두 기록·반영된 뒤에만 보낸다.
   2. 미확정 요청은 Redis가 사라져도 최종 상태(확정, 실패, 번복)를 알 수 있어야 한다.
@@ -133,8 +133,8 @@ step 1의 코드를 `backend/step2/rust-axum/`으로 복사해 시작한다.
 
 ## 9. 산출물
 
-- 코드: `backend/step2/rust-axum/`, `backend/step2/rust-axum-redis-judge/`, 다중 단지 부하 시나리오, 사전 증설 스크립트
-- 보고서 (`docs/reports/step2/`):
+- 코드: `step2/`, `step2/backend/rust-axum-redis-judge/`, 다중 단지 부하 시나리오, 사전 증설 스크립트
+- 보고서 (`step2/docs/reports/`):
   - 규모별 결과와 한계 지점
   - 단지 격리와 평소 서비스 보호 결과
   - 문지기 구조와 방식 A의 비교, 결론
