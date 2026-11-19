@@ -137,10 +137,10 @@ function thresholds() {
     result[`http_reqs{traffic:${traffic}}`] = ['count>=0'];
     result[`http_req_failed{traffic:${traffic}}`] = ['rate>=0'];
   }
-  for (const phase of ['pre', 'rush', 'post']) {
-    result[`http_req_duration{traffic:background,phase:${phase}}`] = ['max>=0'];
-    result[`http_req_failed{traffic:background,phase:${phase}}`] = ['rate>=0'];
-    result[`http_req_duration{traffic:browse,phase:${phase}}`] = ['max>=0'];
+  for (const period of ['pre', 'rush', 'post']) {
+    result[`http_req_duration{traffic:background,period:${period}}`] = ['max>=0'];
+    result[`http_req_failed{traffic:background,period:${period}}`] = ['rate>=0'];
+    result[`http_req_duration{traffic:browse,period:${period}}`] = ['max>=0'];
   }
   for (const code of [
     'CONFIRMED', 'SOLD_OUT', 'DUPLICATE', 'LIMIT_EXCEEDED', 'TIME_CONFLICT', 'NOT_OPEN', 'CLOSED',
@@ -254,7 +254,7 @@ function sleepUntil(data, serverMs) {
   if (remaining > 0) sleep(remaining / 1000);
 }
 
-function phaseOf(data) {
+function periodOf(data) {
   const sinceOpen = serverNow(data) - data.openAtMs;
   if (sinceOpen < 0) return 'pre';
   return sinceOpen < RUSH_WINDOW_MS ? 'rush' : 'post';
@@ -264,14 +264,14 @@ function phaseOf(data) {
 export function background(data) {
   const i = exec.scenario.iterationInTest;
   const user = data.bg[i % data.bg.length];
-  const phase = phaseOf(data);
+  const period = periodOf(data);
   const pick = (i * 7919) % 100;
   if (pick < BG_NOTICES) {
-    client.notices(user.token, phase);
+    client.notices(user.token, period);
   } else if (pick < BG_ME) {
-    client.me(user.token, phase);
+    client.me(user.token, period);
   } else {
-    client.visit(user.token, phase);
+    client.visit(user.token, period);
   }
 }
 
@@ -280,11 +280,11 @@ export function browse(data) {
   const i = exec.scenario.iterationInTest;
   const user = data.users[i % data.users.length];
   const roundId = data.complexes[user.c].roundId;
-  const phase = phaseOf(data);
+  const period = periodOf(data);
   if ((i * 7919) % 100 < BROWSE_AVAILABILITY) {
-    client.availability(user.token, roundId, 'browse', phase);
+    client.availability(user.token, roundId, 'browse', period);
   } else {
-    client.classes(user.token, roundId, 'browse', phase);
+    client.classes(user.token, roundId, 'browse', period);
   }
 }
 
@@ -462,7 +462,7 @@ export function handleSummary(data) {
     `첫 요청부터 최종 결과까지(ms): p50 ${value(data, 'wait_to_final_ms', 'med')}, p99 ${value(data, 'wait_to_final_ms', 'p(99)')}`,
     `예약 응답(ms): p50 ${value(data, 'http_req_duration{traffic:reserve}', 'med')}, p99 ${value(data, 'http_req_duration{traffic:reserve}', 'p(99)')}`,
     `조회 응답(ms): p99 ${value(data, 'http_req_duration{traffic:browse}', 'p(99)')}`,
-    `평소 트래픽 p99(ms): 오픈 전 ${value(data, 'http_req_duration{traffic:background,phase:pre}', 'p(99)')}, 폭주 ${value(data, 'http_req_duration{traffic:background,phase:rush}', 'p(99)')}`,
+    `평소 트래픽 p99(ms): 오픈 전 ${value(data, 'http_req_duration{traffic:background,period:pre}', 'p(99)')}, 폭주 ${value(data, 'http_req_duration{traffic:background,period:rush}', 'p(99)')}`,
     `전송 지연 p99(ms): ${value(data, 'send_lag_ms', 'p(99)')}, 로그인 p99(ms): ${value(data, 'login_ms', 'p(99)')}`,
     failed.length === 0 ? '실행 유효성: 통과' : `실행 유효성 실패: ${failed.join(', ')}`,
     '',

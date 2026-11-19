@@ -92,10 +92,10 @@ jq -n \
       browse: ({count: m("http_reqs{traffic:browse}"; "count"), fail_rate: m("http_req_failed{traffic:browse}"; "rate")} + trend("http_req_duration{traffic:browse}")),
       reserve: ({count: m("http_reqs{traffic:reserve}"; "count"), fail_rate: m("http_req_failed{traffic:reserve}"; "rate")} + trend("http_req_duration{traffic:reserve}"))
     },
-    background_by_phase: {
-      pre: {p99: m("http_req_duration{traffic:background,phase:pre}"; "p(99)"), fail_rate: m("http_req_failed{traffic:background,phase:pre}"; "rate")},
-      rush: {p99: m("http_req_duration{traffic:background,phase:rush}"; "p(99)"), fail_rate: m("http_req_failed{traffic:background,phase:rush}"; "rate")},
-      post: {p99: m("http_req_duration{traffic:background,phase:post}"; "p(99)"), fail_rate: m("http_req_failed{traffic:background,phase:post}"; "rate")}
+    background_by_period: {
+      pre: {p99: m("http_req_duration{traffic:background,period:pre}"; "p(99)"), fail_rate: m("http_req_failed{traffic:background,period:pre}"; "rate")},
+      rush: {p99: m("http_req_duration{traffic:background,period:rush}"; "p(99)"), fail_rate: m("http_req_failed{traffic:background,period:rush}"; "rate")},
+      post: {p99: m("http_req_duration{traffic:background,period:post}"; "p(99)"), fail_rate: m("http_req_failed{traffic:background,period:post}"; "rate")}
     },
     loadgen: {send_lag_p99_ms: $lag, dropped: $dropped, login_p50_ms: m("login_ms"; "med"), login_p99_ms: m("login_ms"; "p(99)")},
     # make summary가 실행끼리 비교하는 수치.
@@ -111,9 +111,9 @@ jq -n \
       "예약 응답 p99 (ms)": m("http_req_duration{traffic:reserve}"; "p(99)"),
       "예약 요청 실패율": m("http_req_failed{traffic:reserve}"; "rate"),
       "조회 응답 p99 (ms)": m("http_req_duration{traffic:browse}"; "p(99)"),
-      "평소 트래픽 p99, 오픈 전 (ms)": m("http_req_duration{traffic:background,phase:pre}"; "p(99)"),
-      "평소 트래픽 p99, 폭주 구간 (ms)": m("http_req_duration{traffic:background,phase:rush}"; "p(99)"),
-      "평소 트래픽 실패율, 폭주 구간": m("http_req_failed{traffic:background,phase:rush}"; "rate"),
+      "평소 트래픽 p99, 오픈 전 (ms)": m("http_req_duration{traffic:background,period:pre}"; "p(99)"),
+      "평소 트래픽 p99, 폭주 구간 (ms)": m("http_req_duration{traffic:background,period:rush}"; "p(99)"),
+      "평소 트래픽 실패율, 폭주 구간": m("http_req_failed{traffic:background,period:rush}"; "rate"),
       "연결 대기 p99의 최댓값 (ms)": ($srv | if . == null then null else ([.pool_acquire_p99_s[]?] | max | if . == null then null else . * 1000 end) end),
       "실행 중인 MySQL 스레드 최댓값": ($srv.mysql_threads_running_max? // null),
       "행 잠금 대기 횟수": ($srv.innodb_row_lock_waits? // null),
@@ -190,11 +190,11 @@ jq -n \
     "",
     "| 구간 | p99 (ms) | 실패율 |",
     "|---|---|---|",
-    "| 오픈 전 | \(.background_by_phase.pre.p99 | n) | \(.background_by_phase.pre.fail_rate | pct) |",
-    "| 폭주 구간(오픈 후 15초) | \(.background_by_phase.rush.p99 | n) | \(.background_by_phase.rush.fail_rate | pct) |",
-    "| 그 뒤 | \(.background_by_phase.post.p99 | n) | \(.background_by_phase.post.fail_rate | pct) |",
+    "| 오픈 전 | \(.background_by_period.pre.p99 | n) | \(.background_by_period.pre.fail_rate | pct) |",
+    "| 폭주 구간(오픈 후 15초) | \(.background_by_period.rush.p99 | n) | \(.background_by_period.rush.fail_rate | pct) |",
+    "| 그 뒤 | \(.background_by_period.post.p99 | n) | \(.background_by_period.post.fail_rate | pct) |",
     "",
-    ((.background_by_phase.pre.p99) as $pre | (.background_by_phase.rush.p99) as $rush |
+    ((.background_by_period.pre.p99) as $pre | (.background_by_period.rush.p99) as $rush |
       if $pre == null or $rush == null or $pre == 0 then "폭주 구간 p99 ÷ 오픈 전 p99: 없음"
       else "폭주 구간 p99 ÷ 오픈 전 p99: **\($rush / $pre | n)배**" end),
     "",

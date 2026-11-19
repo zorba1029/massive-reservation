@@ -68,7 +68,7 @@ export function api(baseUrl, timeoutMs) {
     const headers = { 'X-Traffic-Kind': kind };
     if (token) headers.Authorization = `Bearer ${token}`;
     const tags = { traffic: kind };
-    if (extra && extra.phase) tags.phase = extra.phase;
+    if (extra && extra.period) tags.period = extra.period;
     if (extra && extra.idemKey) headers['Idempotency-Key'] = extra.idemKey;
     if (extra && extra.json) Object.assign(headers, JSON_HEADER);
     return { headers, tags, timeout };
@@ -94,11 +94,11 @@ export function api(baseUrl, timeoutMs) {
         opts('setup', token, { json: true }),
       );
     },
-    classes(token, roundId, kind, phase) {
-      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/classes`, opts(kind, token, { phase }));
+    classes(token, roundId, kind, period) {
+      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/classes`, opts(kind, token, { period }));
     },
-    availability(token, roundId, kind, phase) {
-      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/availability`, opts(kind, token, { phase }));
+    availability(token, roundId, kind, period) {
+      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/availability`, opts(kind, token, { period }));
     },
     reserveUrl(roundId, classId) {
       return `${baseUrl}/api/v1/rounds/${roundId}/classes/${classId}/reservations`;
@@ -112,14 +112,14 @@ export function api(baseUrl, timeoutMs) {
     cancel(token, reservationId, idemKey) {
       return http.del(`${baseUrl}/api/v1/reservations/${reservationId}`, null, opts('reserve', token, { idemKey }));
     },
-    notices(token, phase) {
-      return http.get(`${baseUrl}/api/v1/bg/notices`, opts('background', token, { phase }));
+    notices(token, period) {
+      return http.get(`${baseUrl}/api/v1/bg/notices`, opts('background', token, { period }));
     },
-    me(token, phase) {
-      return http.get(`${baseUrl}/api/v1/bg/me`, opts('background', token, { phase }));
+    me(token, period) {
+      return http.get(`${baseUrl}/api/v1/bg/me`, opts('background', token, { period }));
     },
-    visit(token, phase) {
-      return http.post(`${baseUrl}/api/v1/bg/visits`, null, opts('background', token, { phase }));
+    visit(token, period) {
+      return http.post(`${baseUrl}/api/v1/bg/visits`, null, opts('background', token, { period }));
     },
   };
 }
