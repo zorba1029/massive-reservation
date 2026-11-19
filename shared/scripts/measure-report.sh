@@ -58,8 +58,10 @@ jq -n \
   $s[0] as $s | $v[0] as $v | $srv[0] as $srv | $meta[0] as $meta |
   def m($n; $f): ($s | .metrics[$n].values[$f]?) // null;
   def trend($n): {p50: m($n; "med"), p95: m($n; "p(95)"), p99: m($n; "p(99)")};
+  def spread($n): {min: m($n; "min"), avg: m($n; "avg"), p50: m($n; "med"), p95: m($n; "p(95)"), p99: m($n; "p(99)"), max: m($n; "max")};
   ($meta.config // null) as $cfg |
-  (($cfg.reserve) // true) as $reserve_on |
+  # jq의 `//`는 false도 "없음"으로 본다. 예약 흐름을 끈 실행(false)을 켠 것으로 읽지 않도록 null만 가린다.
+  (if $cfg == null or $cfg.reserve == null then true else $cfg.reserve end) as $reserve_on |
   m("send_lag_ms"; "p(99)") as $lag |
   (m("dropped_iterations"; "count") // 0) as $dropped |
   ([
@@ -87,6 +89,8 @@ jq -n \
     verify: $v,
     server: $srv,
     reserve_codes: $codes,
+    # 첫 요청부터 결과까지 기다린 시간. 전체, 자리를 잡은 사용자, 희망 반이 모두 실패한 사용자.
+    waits: {all: spread("wait_to_final_ms"), confirmed: spread("wait_to_confirm_ms"), gave_up: spread("wait_to_give_up_ms")},
     flows: {
       background: ({count: m("http_reqs{traffic:background}"; "count"), fail_rate: m("http_req_failed{traffic:background}"; "rate")} + trend("http_req_duration{traffic:background}")),
       browse: ({count: m("http_reqs{traffic:browse}"; "count"), fail_rate: m("http_req_failed{traffic:browse}"; "rate")} + trend("http_req_duration{traffic:browse}")),
@@ -107,6 +111,11 @@ jq -n \
       "첫 요청부터 최종 결과까지 p50 (ms)": m("wait_to_final_ms"; "med"),
       "첫 요청부터 최종 결과까지 p95 (ms)": m("wait_to_final_ms"; "p(95)"),
       "첫 요청부터 최종 결과까지 p99 (ms)": m("wait_to_final_ms"; "p(99)"),
+      "자리를 잡은 사용자의 대기, 최소 (ms)": m("wait_to_confirm_ms"; "min"),
+      "자리를 잡은 사용자의 대기, 평균 (ms)": m("wait_to_confirm_ms"; "avg"),
+      "자리를 잡은 사용자의 대기, 중간값 (ms)": m("wait_to_confirm_ms"; "med"),
+      "자리를 잡은 사용자의 대기, p99 (ms)": m("wait_to_confirm_ms"; "p(99)"),
+      "자리를 잡은 사용자의 대기, 최대 (ms)": m("wait_to_confirm_ms"; "max"),
       "예약 응답 p50 (ms)": m("http_req_duration{traffic:reserve}"; "med"),
       "예약 응답 p99 (ms)": m("http_req_duration{traffic:reserve}"; "p(99)"),
       "예약 요청 실패율": m("http_req_failed{traffic:reserve}"; "rate"),
@@ -173,6 +182,16 @@ jq -n \
     "",
     "오픈부터 최종 결과까지의 시간에는 사용자의 도착 시각(오픈 후 최대 11초)이 들어 있다. 사용자가 기다린 시간은 첫 요청부터 잰 값이다.",
     "",
+    "### 버튼을 누른 뒤 결과까지 기다린 시간 (ms)",
+    "",
+    "| 대상 | 최소 | 평균 | 중간값 | p95 | p99 | 최대 |",
+    "|---|---|---|---|---|---|---|",
+    "| 자리를 잡은 사용자 | \(.waits.confirmed | [.min, .avg, .p50, .p95, .p99, .max] | map(n) | join(" | ")) |",
+    "| 희망 반이 모두 실패한 사용자 | \(.waits.gave_up | [.min, .avg, .p50, .p95, .p99, .max] | map(n) | join(" | ")) |",
+    "| 전체 | \(.waits.all | [.min, .avg, .p50, .p95, .p99, .max] | map(n) | join(" | ")) |",
+    "",
+    "첫 예약 요청을 보낸 순간부터 잰다. 희망 반을 차례로 시도한 시간이 모두 들어 있다. 부하 발생기와 서버가 같은 장비에 있어 통신 시간은 거의 없다.",
+    "",
     "### 예약 응답의 종류",
     "",
     (if (.reserve_codes | length) == 0 then "예약 응답이 없다." else
@@ -211,6 +230,8 @@ jq -n \
       "| MySQL 쿼리 수 | \(.server.queries | n) |",
       "",
       "p99의 최댓값은 5초 창으로 잰 p99 가운데 가장 큰 값이다. 서버의 응답 시간 구간이 3초까지만 나뉘어 있어 그보다 느린 응답은 3초로 보인다.",
+      "",
+      "**서버가 잰 응답 시간은 폭주의 첫 순간을 놓친다.** 측정마다 API를 다시 띄우는데, Prometheus는 새로 생긴 지표의 첫 값을 증가분으로 세지 않는다. 응답 시간은 위의 사용자 쪽 수치를 기준으로 본다. 연결 대기 시간은 API가 뜰 때부터 지표가 있어 이 문제가 없다.",
       "",
       "### 서버가 센 판정 결과",
       "",

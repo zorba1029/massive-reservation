@@ -45,7 +45,10 @@ peak_p99() {
 
 pool=$(by_label pool "$(peak_p99 'le, pool' db_pool_acquire_duration_seconds_bucket)")
 http=$(by_label traffic "$(peak_p99 'le, traffic' http_request_duration_seconds_bucket)")
-outcomes=$(query "sum by (op, outcome) (increase(reservation_outcomes_total[$range]))" \
+# 판정 결과 건수는 증가분(increase)이 아니라 끝 시점의 누적값으로 읽는다. 측정마다 API를 다시 띄우므로
+# 누적값이 곧 이 측정의 건수다. Prometheus는 새로 생긴 지표의 첫 값을 증가분으로 세지 않아서,
+# 첫 1초에 몰리는 폭주의 대부분이 increase에서는 빠진다.
+outcomes=$(query "sum by (op, outcome) (reservation_outcomes_total)" \
   | jq -c '[.[] | {key: "\(.metric.op)/\(.metric.outcome)", value: (.value[1] | tonumber | round)}] | from_entries')
 
 jq -n \

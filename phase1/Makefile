@@ -179,6 +179,8 @@ measure: ## 측정 한 번 (가상 데이터를 지우고 다시 만든다). 예
 	K6_VERSION="$$($(DC) run --rm -T --no-deps k6 version 2>/dev/null | head -1)" \
 	$(DC) run --rm $(TTY) $(foreach v,$(MEASURE_ENV),-e $(v)) \
 		-w /workspace dev shared/scripts/measure-report.sh $(PHASE) $(NAME) || status=1; \
+	mkdir -p out/runs/$(NAME); \
+	for f in summary.json events.jsonl verify.json server.json; do [ ! -s out/$$f ] || cp out/$$f out/runs/$(NAME)/$$f; done; \
 	exit $$status
 
 summary: ## 여러 측정의 중앙값 표. 예: make summary NAMES="l1-1500-1 l1-1500-2 l1-1500-3" OUT=l1-1500
