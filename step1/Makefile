@@ -42,7 +42,7 @@ DEV = $(DC) run --rm $(TTY) dev
 IN_CONTAINER = /workspace/$(STEP)
 
 .PHONY: help ports up down reset migrate db seed api api-logs api-stop \
-	test lint fmt shell sqlx-prepare loadtest verify report smoke e2e \
+	test lint fmt shell sqlx-prepare loadtest loadtest-selftest verify report smoke e2e \
 	web web-stop web-install web-test web-lint
 
 help: ## 대상 목록
@@ -112,6 +112,9 @@ loadtest: ## 부하 테스트 (예: make loadtest USERS=200). 예약 API가 떠 
 	mkdir -p out
 	$(DC) run --rm $(TTY) -e USERS -e COMPLEXES -e USERS_PER_COMPLEX -e OPEN_IN_SEC -e BG_RPS -e BROWSE_INTERVAL_SEC \
 		k6 run /loadtest/scenarios/$(SCENARIO_JS)
+
+loadtest-selftest: ## 부하 발생기의 자체 검사 (난수, 인기 쏠림, 도착 모델. API가 없어도 된다)
+	$(DC) run --rm $(TTY) --no-deps k6 run /loadtest/scenarios/selftest.js
 
 verify: up ## 정합성 검증 (위반이 있으면 종료 코드 2)
 	$(DEV) cargo run --release -q -p verifier -- $(VERIFY_ARGS)
