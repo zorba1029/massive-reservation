@@ -8,9 +8,10 @@
 
 ## 현재 상태
 
-- **현재 단계: phase 1 Part B(예약 기능과 L1) 완료, Part C(부하 시나리오 완성) 시작 전.**
+- **현재 단계: phase 1 Part C(부하 시나리오 완성과 첫 측정) 완료, Part D(현재 시스템을 닮은 기준선 L0) 시작 전.**
 - 지금 되는 것: 로그인, 강좌 목록과 잔여석, 예약·취소, 내 예약, 평소 기능, 관리 기능, 화면. 판정은 MySQL 트랜잭션(구성 L1)이다. 문지기(Redis), 동시 처리 상한, 조회 캐시, 연결 풀 분리는 아직 없다.
-- phase 1의 남은 부분(C~G)은 [phase1/docs/PLAN.md](phase1/docs/PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
+- 측정: `make measure` 한 명령으로 가상 데이터 → 부하(오픈 폭주 시나리오) → 정합성 검증 → 서버 지표 → 보고서가 나온다. L1의 1,500명 첫 측정 결과는 [phase1/docs/reports/l1-1500.md](phase1/docs/reports/l1-1500.md)에 있다.
+- phase 1의 남은 부분(D~G)은 [phase1/docs/PLAN.md](phase1/docs/PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
 - 단계가 바뀌면 이 항목과 아래 "명령" 절을 갱신한다.
 
 ## 작업 방식: 진행 전에 사용자의 확인을 받는다
@@ -24,7 +25,7 @@
 |---|---|
 | `git commit` | 변경 목록과 커밋 메시지를 보여 주고 확인받은 뒤 실행하거나, 명령을 안내한다 |
 | `git push` | 실행하지 않는다. 명령만 안내한다 |
-| DB 데이터 삭제·초기화 (`make reset`, `make seed SEED_ARGS=--reset`, `make e2e`, `make smoke`) | 무엇이 지워지는지 알리고 확인받은 뒤 실행한다 |
+| DB 데이터 삭제·초기화 (`make reset`, `make seed SEED_ARGS=--reset`, `make e2e`, `make smoke`, `make measure`) | 무엇이 지워지는지 알리고 확인받은 뒤 실행한다 |
 | 파일·폴더의 삭제와 이동 | 대상 목록을 보여 주고 확인받은 뒤 실행한다 |
 | 이미 적용된 마이그레이션 파일 수정 | 수정안을 보여 주고 확인받은 뒤 실행한다 |
 | Docker 볼륨 삭제 | 확인받은 뒤 실행한다 |
@@ -71,7 +72,8 @@ massive-reservation/
 | [phase1/docs/PLAN.md](phase1/docs/PLAN.md) | phase 1: 장애 재현과 구조 개선 (단지 1개, 1,500 → 5천 명) |
 | [phase1/docs/plans/part-a-foundation.md](phase1/docs/plans/part-a-foundation.md) | phase 1 Part A(기반)의 작업 단위 계획 (완료) |
 | [phase1/docs/plans/part-b-features.md](phase1/docs/plans/part-b-features.md) | phase 1 Part B(예약 기능과 L1)의 작업 단위 계획 (완료) |
-| `phase1/docs/reports/` | phase 1의 측정 보고서와 화면 확인 기록 |
+| [phase1/docs/plans/part-c-loadtest.md](phase1/docs/plans/part-c-loadtest.md) | phase 1 Part C(부하 시나리오 완성과 첫 측정)의 작업 단위 계획 (완료) |
+| `phase1/docs/reports/` | phase 1의 측정 보고서와 화면 확인 기록. L1 1,500명 첫 측정의 관찰은 `l1-1500.md` |
 | [docs/plans/phase2-PLAN.md](docs/plans/phase2-PLAN.md) | phase 2: 여러 단지 동시, 수만 명 (초안. phase 2를 시작하면 `phase2/docs/PLAN.md`로 옮긴다) |
 | [docs/plans/phase3-PLAN.md](docs/plans/phase3-PLAN.md) | phase 3: 300만 가입자 플랫폼 준비 (초안) |
 | [docs/archive/PLAN-rev1.md](docs/archive/PLAN-rev1.md) | 이전 설계. Redis 판정 방식(방식 A)의 상세 설계로만 쓴다 |
@@ -172,9 +174,12 @@ Part A·B의 작업 단위 계획은 작성 당시의 경로(`backend/phase1/…
 | `make test` | 공용과 현재 phase의 테스트 전체 |
 | `make lint` / `make fmt` | 형식 검사와 clippy / 형식 맞추기 |
 | `make sqlx-prepare` | sqlx 오프라인 데이터 갱신 (쿼리를 바꾼 뒤) |
-| `make loadtest` | 부하 테스트. 예: `make loadtest USERS=200 BG_RPS=100` |
-| `make verify` | 정합성 검증. 위반이 있으면 종료 코드 2 |
+| `make loadtest` | 부하 테스트만. 예약 API가 떠 있어야 한다. 예: `make loadtest SCENARIO_JS=rush.js USERS=200`. 초기화하지 않은 DB에서 다시 돌리면 검증이 이전 실행의 예약을 위반으로 본다 |
+| `make loadtest-selftest` | 부하 발생기의 자체 검사(난수, 인기 쏠림, 도착 모델). API가 없어도 된다 |
+| `make verify` | 정합성 검증. 응답 기록과 대조하려면 `VERIFY_ARGS="--events <파일>"`. 도구의 종료 코드는 위반 2, 오류 1이지만 make를 거치면 둘 다 2가 된다 |
 | `make report` | 마지막 부하 테스트와 검증 결과로 `<phase>/docs/reports/<이름>.md` 작성 |
+| `make measure` | 측정 한 번: 가상 데이터를 **지우고 다시 만든 뒤** API → 부하 → 검증 → 서버 지표 → 보고서. 예: `make measure NAME=l1-1500-1`. 설정은 `USERS`, `SEED`, `BROWSE=off`, `RESERVE=off`, `DATA=volume` 등. 무효이거나 정합성이 깨지면 0이 아닌 코드로 끝난다 |
+| `make summary` | 여러 측정의 중앙값·최소·최대 표. 예: `make summary NAMES="l1-1500-1 l1-1500-2 l1-1500-3" OUT=l1-1500-base` |
 | `make smoke` | 한 번에: 스키마 → 가상 데이터 → API → 부하 테스트 → 검증 → 보고서 |
 | `make e2e` | 예약 전체 흐름 확인: 열린 회차로 가상 데이터 → API → 로그인·예약·취소 → 정합성 검증 |
 | `make web` / `make web-stop` | 화면(Next.js) 기동 / 중지 — `localhost:3000` |
@@ -187,6 +192,7 @@ Part A·B의 작업 단위 계획은 작성 당시의 경로(`backend/phase1/…
 - 화면에서 직접 써 보려면: `make seed SEED_ARGS=--reset SCENARIO=scenarios/phase1_dev.toml`(회차가 열려 있는 작은 단지. 기존 DB 데이터를 지운다) → `make api` → `make web`. 가상 계정은 `c1_u2`(관리자는 `c1_u1`), 비밀번호 `test-password`.
 - `make db`는 `utf8mb4`로 접속한다. MySQL 명령줄 도구를 직접 쓸 때는 `--default-character-set=utf8mb4`를 붙인다(붙이지 않으면 `latin1`로 접속해 한글이 `??`로 보인다. 저장된 값은 정상이다).
 - 접속 주소: 화면 `localhost:3000`, 예약 API `localhost:8080`, Prometheus `localhost:9090`, Grafana `localhost:3001`(대시보드 "Reservation Overview"). 포트가 겹치면 `.env.example`을 `.env`로 복사해 바꾼다.
+- `make -n`(미리 보기)을 `measure`, `smoke`, `e2e`에 쓰지 않는다. 하위 make를 부르는 줄은 미리 보기에서도 실제로 실행되어 DB가 초기화된다.
 - Claude Code의 샌드박스 안에서는 git 쓰기와 Docker 접속이 막힌다. `git commit`과 `make`(docker) 명령은 샌드박스 밖에서 실행해야 한다.
 
 ## 범위 밖 (요청 없이 구현하지 않는다)
