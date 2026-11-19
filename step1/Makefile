@@ -42,7 +42,7 @@ DEV = $(DC) run --rm $(TTY) dev
 IN_CONTAINER = /workspace/$(STEP)
 
 .PHONY: help ports up down reset migrate db seed api api-logs api-stop \
-	test lint fmt shell sqlx-prepare loadtest loadtest-selftest verify report smoke e2e \
+	test lint fmt shell sqlx-prepare loadtest loadtest-selftest verify report smoke e2e measure summary \
 	web web-stop web-install web-test web-lint
 
 help: ## 대상 목록
@@ -144,6 +144,39 @@ smoke: ## 한 번에: 스키마 → 가상 데이터 → API → 부하 테스�
 	$(MAKE) --no-print-directory verify VERIFY_ARGS="--out $(IN_CONTAINER)/out/verify.json" || status=1; \
 	$(MAKE) --no-print-directory report REPORT_NAME=smoke || status=1; \
 	exit $$status
+
+# 측정 한 번. 이전 산출물을 지우고, 가상 데이터를 다시 만들고, API를 다시 띄운 뒤 부하 → 검증 → 서버 지표 → 보고서.
+# 어느 단계가 실패해도 보고서는 쓰고 0이 아닌 코드로 끝난다.
+# make는 실패한 명령의 종료 코드를 구별해 주지 않으므로, 검증 결과는 종료 코드가 아니라 verify.json으로 판단한다.
+MEASURE_ENV := GIT_COMMIT K6_VERSION STEP SCENARIO CONFIG_LABEL LOADGEN_PLACEMENT MYSQL_DATA_KIND
+CONFIG_LABEL ?= L1
+MYSQL_DATA_KIND ?= 프로젝트 폴더(바인드 마운트)
+# 예약 흐름을 끄면 응답 기록이 없으므로 기록 대조 없이 DB만 검사한다.
+VERIFY_EVENTS := $(if $(filter off,$(RESERVE)),,--events $(IN_CONTAINER)/out/events.jsonl)
+
+measure: ## 측정 한 번 (가상 데이터를 지우고 다시 만든다). 예: make measure NAME=l1-1500-1 USERS=1500
+	@test -n "$(NAME)" || { echo "NAME=<측정 이름>이 필요하다 (예: make measure NAME=l1-1500-1)"; exit 1; }
+	@rm -f out/summary.json out/events.jsonl out/verify.json out/server.json; \
+	trap '$(MAKE) --no-print-directory api-stop' EXIT; \
+	status=0; \
+	$(MAKE) --no-print-directory api-stop; \
+	$(MAKE) --no-print-directory seed SEED_ARGS=--reset || status=1; \
+	[ $$status -ne 0 ] || $(MAKE) --no-print-directory api || status=1; \
+	start=$$(date +%s); \
+	[ $$status -ne 0 ] || $(MAKE) --no-print-directory loadtest SCENARIO_JS=rush.js || status=1; \
+	sleep 3; end=$$(date +%s); \
+	[ ! -s out/summary.json ] || $(MAKE) --no-print-directory verify \
+		VERIFY_ARGS="$(VERIFY_EVENTS) --out $(IN_CONTAINER)/out/verify.json" || status=1; \
+	$(DC) run --rm $(TTY) -w /workspace dev shared/scripts/server-metrics.sh $$start $$end $(IN_CONTAINER)/out/server.json || true; \
+	GIT_COMMIT="$$(git rev-parse --short HEAD)$$(git diff --quiet HEAD || echo ' (커밋하지 않은 변경 있음)')" \
+	K6_VERSION="$$($(DC) run --rm -T --no-deps k6 version 2>/dev/null | head -1)" \
+	$(DC) run --rm $(TTY) $(foreach v,$(MEASURE_ENV),-e $(v)) \
+		-w /workspace dev shared/scripts/measure-report.sh $(STEP) $(NAME) || status=1; \
+	exit $$status
+
+summary: ## 여러 측정의 중앙값 표. 예: make summary NAMES="l1-1500-1 l1-1500-2 l1-1500-3" OUT=l1-1500
+	@test -n "$(NAMES)" -a -n "$(OUT)" || { echo 'NAMES="<측정 이름>..."과 OUT=<출력 이름>이 필요하다'; exit 1; }
+	$(DC) run --rm $(TTY) -w /workspace dev shared/scripts/summary.sh $(STEP) $(OUT) $(NAMES)
 
 e2e: ## 예약 전체 흐름 확인: 가상 데이터(열린 회차) → API → 로그인·예약·취소 → 정합성 검증
 	@trap '$(MAKE) --no-print-directory api-stop' EXIT; \

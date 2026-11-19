@@ -49,7 +49,7 @@ if [ -s "$verify" ]; then
   violations=$(jq -r '.violations | length' "$verify")
   confirmed=$(jq -r '.confirmed_total' "$verify")
   revoked=$(jq -r '.revoked_total' "$verify")
-  client_successes=$(jq -r '.client_successes // "기록 없음"' "$verify")
+  client_successes=$(jq -r '.client.requests // "기록 없음"' "$verify")
 fi
 
 if [ -z "$missing" ] && [ -z "$failed_thresholds" ] && [ "$violations" = "0" ]; then
@@ -120,7 +120,7 @@ fi
   echo "|---|---|"
   echo "| 확정 예약 수 | $confirmed |"
   echo "| 번복된 예약 수 | $revoked |"
-  echo "| 부하 발생기가 받은 성공 응답 수 | $client_successes |"
+  echo "| 부하 발생기가 기록한 응답 수 | $client_successes |"
   echo "| 위반 | ${violations}건 |"
   if [ -s "$verify" ] && [ "$violations" != "0" ]; then
     echo

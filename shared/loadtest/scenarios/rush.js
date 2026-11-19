@@ -75,6 +75,7 @@ const BROWSE_RPS = Math.max(1, Math.ceil(CONFIG.users / CONFIG.browse_interval_s
 
 const sendLag = new Trend('send_lag_ms');
 const timeToFinal = new Trend('time_to_final_ms');
+const waitToFinal = new Trend('wait_to_final_ms');
 const loginMs = new Trend('login_ms');
 const userConfirmed = new Rate('user_confirmed');
 const reserveCode = new Counter('reserve_code');
@@ -406,7 +407,9 @@ export function reserve(data) {
   for (let i = 0; i < wishes.length && !session.confirmed; i++) {
     attempt(session, wishes[i], i === 0 && doubleClick);
   }
+  // 오픈 기준(도착 시각 포함)과 그 사용자의 첫 요청 기준(기다린 시간)을 함께 남긴다.
   timeToFinal.add(serverNow(data) - data.openAtMs);
+  waitToFinal.add(serverNow(data) - (data.openAtMs + delayMs));
   userConfirmed.add(session.confirmed ? 1 : 0);
 
   // 취소: 확정자 중 일부가 마음을 바꾼다. 취소한 사용자는 떠난다.
@@ -450,6 +453,7 @@ export function handleSummary(data) {
     `규모: 접속자 ${CONFIG.users}, 단지 ${CONFIG.complexes}, 평소 ${CONFIG.bg_rps}/s, 조회 ${BROWSE_RPS}/s, 초깃값 ${CONFIG.seed}`,
     `확정을 얻은 사용자 비율: ${value(data, 'user_confirmed', 'rate')}`,
     `오픈부터 최종 결과까지(ms): p50 ${value(data, 'time_to_final_ms', 'med')}, p99 ${value(data, 'time_to_final_ms', 'p(99)')}`,
+    `첫 요청부터 최종 결과까지(ms): p50 ${value(data, 'wait_to_final_ms', 'med')}, p99 ${value(data, 'wait_to_final_ms', 'p(99)')}`,
     `예약 응답(ms): p50 ${value(data, 'http_req_duration{traffic:reserve}', 'med')}, p99 ${value(data, 'http_req_duration{traffic:reserve}', 'p(99)')}`,
     `조회 응답(ms): p99 ${value(data, 'http_req_duration{traffic:browse}', 'p(99)')}`,
     `평소 트래픽 p99(ms): 오픈 전 ${value(data, 'http_req_duration{traffic:background,phase:pre}', 'p(99)')}, 폭주 ${value(data, 'http_req_duration{traffic:background,phase:rush}', 'p(99)')}`,
