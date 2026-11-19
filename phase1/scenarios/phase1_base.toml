@@ -1,4 +1,4 @@
-# step 1의 기본 가상 데이터. 실제 장애 사례의 단지 모양이다(PLAN.md 4장).
+# phase 1의 기본 가상 데이터. 실제 장애 사례의 단지 모양이다(PLAN.md 4장).
 seed = 42
 complexes = 1
 users_per_complex = 3500        # 실제 사례: 3,500세대 [가정: 세대당 계정 1개]

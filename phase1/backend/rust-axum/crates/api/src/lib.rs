@@ -1,4 +1,4 @@
-//! step 1 예약 API.
+//! phase 1 예약 API.
 
 pub mod auth;
 mod config;

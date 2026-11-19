@@ -1,4 +1,4 @@
-//! step 1 예약 API 실행 파일.
+//! phase 1 예약 API 실행 파일.
 
 use std::process::ExitCode;
 use std::time::Duration;

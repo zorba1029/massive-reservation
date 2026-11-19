@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # 측정 한 번(make measure)의 보고서를 만든다. dev 컨테이너 안에서 실행한다.
-# 사용법: measure-report.sh <step> <name>
-# 입력 (RUN_DIR, 기본 <step>/out): summary.json(k6), events.jsonl(응답 기록과 실행 정보),
+# 사용법: measure-report.sh <phase> <name>
+# 입력 (RUN_DIR, 기본 <phase>/out): summary.json(k6), events.jsonl(응답 기록과 실행 정보),
 #       verify.json(정합성 검증), server.json(서버 지표)
-# 출력: <step>/docs/reports/<name>.md 와 <RUN_DIR>/runs/<name>.json(수치. make summary가 읽는다)
+# 출력: <phase>/docs/reports/<name>.md 와 <RUN_DIR>/runs/<name>.json(수치. make summary가 읽는다)
 #
 # 실패로 보는 것은 두 가지뿐이다: 무효인 실행(부하 발생기가 밀림, 기록 누락 등)과 정합성 위반.
 # 응답이 느린 것은 측정 결과이지 실패가 아니다.
 set -euo pipefail
 
-step="${1:?step이 필요하다 (예: step1)}"
+phase="${1:?phase가 필요하다 (예: phase1)}"
 name="${2:?보고서 이름이 필요하다 (예: l1-1500-1)}"
-root="/workspace/$step"
+root="/workspace/$phase"
 run_dir="${RUN_DIR:-$root/out}"
 report_dir="${REPORT_DIR:-$root/docs/reports}"
-scenario="$root/${SCENARIO:-scenarios/step1_base.toml}"
+scenario="$root/${SCENARIO:-scenarios/phase1_base.toml}"
 out="$report_dir/$name.md"
 run_json="$run_dir/runs/$name.json"
 mkdir -p "$report_dir" "$run_dir/runs"
@@ -46,11 +46,11 @@ jq -n \
   --slurpfile s "$tmp/summary.json" --slurpfile v "$tmp/verify.json" \
   --slurpfile srv "$tmp/server.json" --slurpfile meta "$tmp/meta.json" \
   --argjson event_count "$event_count" \
-  --arg name "$name" --arg step "$step" \
+  --arg name "$name" --arg phase "$phase" \
   --arg commit "${GIT_COMMIT:-알 수 없음}" --arg config_label "${CONFIG_LABEL:-L1}" \
   --arg k6 "${K6_VERSION:-k6}" --arg placement "${LOADGEN_PLACEMENT:-같은 장비에서 실행}" \
   --arg data_kind "${MYSQL_DATA_KIND:-프로젝트 폴더(바인드 마운트)}" \
-  --arg images "$images" --arg scenario "${SCENARIO:-scenarios/step1_base.toml}" \
+  --arg images "$images" --arg scenario "${SCENARIO:-scenarios/phase1_base.toml}" \
   --arg cpus "$(nproc)" \
   --arg mem_gb "$(awk '/MemTotal/ {printf "%.1f", $2 / 1024 / 1024}' /proc/meminfo)" \
   --arg at "$(date -u '+%Y-%m-%d %H:%M:%S')" \
@@ -78,7 +78,7 @@ jq -n \
          | {key: (.key | ltrimstr("reserve_code{code:") | rtrimstr("}")), value: (.value.values.count // 0)}
          | select(.value > 0)] | from_entries) as $codes |
   {
-    name: $name, step: $step, at_utc: $at, commit: $commit, config_label: $config_label,
+    name: $name, phase: $phase, at_utc: $at, commit: $commit, config_label: $config_label,
     valid: ($reasons | length == 0), invalid_reasons: $reasons,
     violations: $violations,
     env: {k6: $k6, placement: $placement, data_kind: $data_kind, images: $images,
@@ -132,7 +132,7 @@ jq -n \
     def pct: if . == null then "없음" else "\(. * 10000 | round / 100)%" end;
     def trio: "\(.p50 | n) / \(.p95 | n) / \(.p99 | n)";
     . as $r |
-    "# 측정 보고서 — \(.step) / \(.name)",
+    "# 측정 보고서 — \(.phase) / \(.name)",
     "",
     "**결과: \(if .valid then "유효" else "무효 (\(.invalid_reasons | join(", ")))" end), 정합성 \(if .violations == null then "확인하지 못함" elif .violations == 0 then "통과" else "위반 \(.violations)건" end)**",
     "",
@@ -262,5 +262,5 @@ jq -n \
 } > "$out"
 
 verdict=$(jq -r 'if .valid and .violations == 0 then "유효, 정합성 통과" else "실패: " + ((.invalid_reasons + (if .violations == null then [] elif .violations > 0 then ["정합성 위반 \(.violations)건"] else [] end)) | join(", ")) end' "$run_json")
-echo "보고서: $step/docs/reports/$name.md ($verdict)"
+echo "보고서: $phase/docs/reports/$name.md ($verdict)"
 jq -e '.valid and .violations == 0' "$run_json" > /dev/null

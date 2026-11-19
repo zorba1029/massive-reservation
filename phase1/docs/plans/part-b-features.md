@@ -1,21 +1,21 @@
 # Step 1 Part B — 예약 기능과 L1 Implementation Plan
 
-> 이 문서는 완료된 작업의 기록이다. 경로는 작성 당시의 것이며(`backend/step1/…`, `frontend/nextjs/…`, `infra/…`), 지금의 구조는 [CLAUDE.md](../../../CLAUDE.md)의 "저장소 구조"를 따른다.
+> 이 문서는 완료된 작업의 기록이다. 경로는 작성 당시의 것이며(`backend/phase1/…`, `frontend/nextjs/…`, `infra/…`), 지금의 구조는 [CLAUDE.md](../../../CLAUDE.md)의 "저장소 구조"를 따른다.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 화면에서 로그인하고, 강좌와 잔여석을 보고, 예약·취소할 수 있게 한다. 판정은 MySQL의 짧은 트랜잭션(구성 L1)이며, 마지막 한 자리 경쟁을 포함한 동시 실행 테스트가 불변 조건을 지키는 것을 보인다.
 
-**Architecture:** Part A의 API 뼈대(`backend/step1/rust-axum/crates/api`)에 인증, 조회, 판정(`judge` 모듈), 평소 기능, 관리 기능을 얹는다. 판정은 요청 하나당 MySQL 트랜잭션 하나이고, 좌석은 조건부 갱신으로, 상한과 시간 겹침은 DB 제약으로 판정한다. 화면은 `frontend/nextjs`의 Next.js 앱이며 브라우저가 예약 API를 직접 호출한다. 문지기(Redis), 동시 처리 상한, 조회 캐시, 연결 풀 분리는 넣지 않는다(Part E, F).
+**Architecture:** Part A의 API 뼈대(`backend/phase1/rust-axum/crates/api`)에 인증, 조회, 판정(`judge` 모듈), 평소 기능, 관리 기능을 얹는다. 판정은 요청 하나당 MySQL 트랜잭션 하나이고, 좌석은 조건부 갱신으로, 상한과 시간 겹침은 DB 제약으로 판정한다. 화면은 `frontend/nextjs`의 Next.js 앱이며 브라우저가 예약 API를 직접 호출한다. 문지기(Redis), 동시 처리 상한, 조회 캐시, 연결 풀 분리는 넣지 않는다(Part E, F).
 
 **Tech Stack:** Rust 1.100, Axum 0.8, sqlx 0.8(MySQL), `jsonwebtoken`, `argon2`, `uuid`(v7), `tower-http`(CORS), Next.js(App Router, TypeScript), Vitest, Docker Compose.
 
-**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) 3장(규칙·응답 종류), 6.1(예약 흐름의 4번 "확정"), 6.4(스키마), 6.5(인증·화면). [step1-PLAN.md](../PLAN.md) 4장(기능), 9장의 "B 기능과 L1". 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
+**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) 3장(규칙·응답 종류), 6.1(예약 흐름의 4번 "확정"), 6.4(스키마), 6.5(인증·화면). [phase1-PLAN.md](../PLAN.md) 4장(기능), 9장의 "B 기능과 L1". 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
 
 ## Global Constraints
 
 - 전부 Docker 안에서 실행한다. 프런트엔드도 Node 컨테이너에서 개발·빌드·테스트한다. 호스트에 node를 설치하지 않는다.
-- 소스 위치: 공용은 `backend/common/rust/`, 예약 API는 `backend/step1/rust-axum/`, 화면은 `frontend/nextjs/`.
+- 소스 위치: 공용은 `backend/common/rust/`, 예약 API는 `backend/phase1/rust-axum/`, 화면은 `frontend/nextjs/`.
 - DB 스키마는 추가만 한다. 이미 적용된 `0001_init.sql`은 고치지 않고 `0002_*.sql`을 추가한다.
 - 판정은 원자적이다: 멱등 키 확인, 오픈 여부, 좌석, 중복, 상한, 시간 겹침, 기록이 **하나의 트랜잭션**이다. 실패하면 트랜잭션 전체를 되돌린다(부분 반영 없음).
 - 트랜잭션 안에서 외부 호출을 하지 않는다.
@@ -64,7 +64,7 @@ backend/common/rust/
 └── crates/
     ├── domain/src/outcome.rs                  # 응답 종류
     └── seeder/src/{config.rs, generate.rs, insert.rs}   # 관리자, 공지 생성
-backend/step1/rust-axum/crates/api/
+backend/phase1/rust-axum/crates/api/
 ├── src/
 │   ├── auth.rs                                # 토큰 발급·검증, AuthUser 추출기, 로그인
 │   ├── error.rs                               # ApiError → HTTP 응답
@@ -80,7 +80,7 @@ frontend/nextjs/                               # Next.js 앱
 ├── src/lib/*.test.ts
 └── src/app/{login,me,admin}/page.tsx, src/app/page.tsx
 infra/docker-compose.yml                       # web 서비스 추가
-scenarios/step1_dev.toml                       # 이미 열려 있는 회차(화면 확인용)
+scenarios/phase1_dev.toml                       # 이미 열려 있는 회차(화면 확인용)
 scripts/e2e-reserve.sh                         # 로그인 → 예약 → 취소 → 검증
 ```
 
@@ -89,8 +89,8 @@ scripts/e2e-reserve.sh                         # 로그인 → 예약 → 취소
 ### Task 1: 스키마 추가와 가상 데이터 확장
 
 **Files:**
-- Create: `backend/common/rust/migrations/0002_part_b.sql`, `scenarios/step1_dev.toml`
-- Modify: `backend/common/rust/crates/seeder/src/{config.rs, generate.rs, insert.rs}`, `backend/common/rust/crates/seeder/tests/seed.rs`, `backend/common/rust/crates/verifier/tests/schema.rs`, `scenarios/step1_base.toml`
+- Create: `backend/common/rust/migrations/0002_part_b.sql`, `scenarios/phase1_dev.toml`
+- Modify: `backend/common/rust/crates/seeder/src/{config.rs, generate.rs, insert.rs}`, `backend/common/rust/crates/seeder/tests/seed.rs`, `backend/common/rust/crates/verifier/tests/schema.rs`, `scenarios/phase1_base.toml`
 
 **Interfaces:**
 - Produces:
@@ -100,14 +100,14 @@ scripts/e2e-reserve.sh                         # 로그인 → 예약 → 취소
   - CHECK 추가: `classes`의 `start_block + block_count <= 144`와 `days_mask BETWEEN 1 AND 127`, `rounds`의 `close_at > open_at`와 `max_per_user > 0`
   - `SeedConfig`에 `notices_per_complex: u64`(serde 기본값 20). 단지마다 첫 번째 사용자(`c{id}_u1`)가 관리자다.
   - `SeedSummary`에 `notices: u64`
-  - `scenarios/step1_dev.toml`: `step1_base.toml`과 같되 `open_at = "2026-01-01T00:00:00Z"`, `close_at = "2099-12-31T00:00:00Z"`(항상 열려 있음), `users_per_complex = 200`
+  - `scenarios/phase1_dev.toml`: `phase1_base.toml`과 같되 `open_at = "2026-01-01T00:00:00Z"`, `close_at = "2099-12-31T00:00:00Z"`(항상 열려 있음), `users_per_complex = 200`
 
 - [ ] **Step 1: 실패하는 테스트 작성**
   - `schema.rs`에 추가: `class_past_midnight_is_rejected`(`start_block=143, block_count=2` → 3819), `round_closing_before_open_is_rejected`(→ 3819), `every_table_has_complex_id`는 그대로 통과해야 한다(새 테이블에도 `complex_id`).
   - `seed.rs`에 추가: `first_user_of_each_complex_is_admin`(`c1_u1`, `c2_u1`만 `is_admin = 1`, 합계 2), `notices_are_seeded`(단지 2 × 공지 3 = 6행, `SeedSummary.notices == 6`).
 - [ ] **Step 2: 실패 확인.** Run: `cargo test -p verifier --test schema && cargo test -p seeder` — Expected: 새 테스트 4개 FAIL.
 - [ ] **Step 3: 마이그레이션과 seeder 구현.** `--reset`의 테이블 목록에 `notices`, `visits` 추가.
-- [ ] **Step 4: 통과 확인.** Run: 같은 명령 — Expected: schema 10 passed, seeder 8 passed. 이어서 `make migrate` → `Applied 2/migrate part b`, `make seed SEED_ARGS=--reset SCENARIO=scenarios/step1_dev.toml` → `"users":200`.
+- [ ] **Step 4: 통과 확인.** Run: 같은 명령 — Expected: schema 10 passed, seeder 8 passed. 이어서 `make migrate` → `Applied 2/migrate part b`, `make seed SEED_ARGS=--reset SCENARIO=scenarios/phase1_dev.toml` → `"users":200`.
 - [ ] **Step 5: Commit** — `feat: Part B 스키마 추가와 가상 데이터 확장`
 
 ### Task 2: 인증 (로그인, 토큰, 추출기)
@@ -338,14 +338,14 @@ scripts/e2e-reserve.sh                         # 로그인 → 예약 → 취소
 - [ ] **Step 2: 실패 확인.** Run: `make web-test` — Expected: FAIL.
 - [ ] **Step 3: 구현.**
 - [ ] **Step 4: 통과 확인.** Run: `make web-test && make web-lint` — Expected: 통과.
-- [ ] **Step 5: 브라우저 확인.** `make seed SEED_ARGS=--reset SCENARIO=scenarios/step1_dev.toml`, `make api`, `make web` 뒤 브라우저에서: `c1_u2`로 로그인 → 목록에 반 50개와 잔여석 → 한 반 예약 → "예약되었습니다" → `/me`에 표시 → 취소 → 목록의 잔여석 복구. `c1_u1`로 `/admin` 접속 → 확정 수 표시, 오픈 시각을 미래로 바꾸면 목록에 카운트다운이 보이고 예약이 "아직 오픈 전"으로 거절된다. 각 화면의 화면 캡처를 `docs/reports/step1/part-b-screens/`에 남긴다.
+- [ ] **Step 5: 브라우저 확인.** `make seed SEED_ARGS=--reset SCENARIO=scenarios/phase1_dev.toml`, `make api`, `make web` 뒤 브라우저에서: `c1_u2`로 로그인 → 목록에 반 50개와 잔여석 → 한 반 예약 → "예약되었습니다" → `/me`에 표시 → 취소 → 목록의 잔여석 복구. `c1_u1`로 `/admin` 접속 → 확정 수 표시, 오픈 시각을 미래로 바꾸면 목록에 카운트다운이 보이고 예약이 "아직 오픈 전"으로 거절된다. 각 화면의 화면 캡처를 `docs/reports/phase1/part-b-screens/`에 남긴다.
 - [ ] **Step 6: Commit** — `feat(web): 로그인, 강좌 목록·예약, 내 예약, 관리자 화면`
 
 ### Task 10: 전체 흐름 확인과 마무리
 
 **Files:**
 - Create: `scripts/e2e-reserve.sh`
-- Modify: `Makefile`, `CLAUDE.md`, `docs/plans/step1-PLAN.md`(12장의 처리된 항목 표시)
+- Modify: `Makefile`, `CLAUDE.md`, `docs/plans/phase1-PLAN.md`(12장의 처리된 항목 표시)
 
 **Interfaces:**
 - Produces:
@@ -356,7 +356,7 @@ scripts/e2e-reserve.sh                         # 로그인 → 예약 → 취소
 - [ ] **Step 2: 실행.** Run: `make e2e` — Expected: 종료 코드 0, 마지막 줄 `e2e 통과`, verify `"violations":[]`.
 - [ ] **Step 3: 실패 전파 확인.** 스크립트의 기대값 하나를 일부러 틀리게 바꿔 실행 — Expected: 종료 코드 1. 원복.
 - [ ] **Step 4: 기존 것이 깨지지 않았는지.** Run: `make reset && make smoke` — Expected: 통과(Part A의 부하 골격은 로그인 없이 `/healthz`와 `/api/v1/time`만 호출하므로 그대로 동작한다).
-- [ ] **Step 5: 문서 갱신.** CLAUDE.md의 "현재 상태"를 `step 1 Part B 완료, Part C 시작 전`으로, "명령" 표에 `web`, `web-test`, `web-lint`, `e2e`를 추가. step1-PLAN 12장에서 이번에 처리한 두 항목(스키마 CHECK, 지표의 메서드 라벨)을 지운다.
+- [ ] **Step 5: 문서 갱신.** CLAUDE.md의 "현재 상태"를 `phase 1 Part B 완료, Part C 시작 전`으로, "명령" 표에 `web`, `web-test`, `web-lint`, `e2e`를 추가. phase1-PLAN 12장에서 이번에 처리한 두 항목(스키마 CHECK, 지표의 메서드 라벨)을 지운다.
 - [ ] **Step 6: 전체 확인.** Run: `make lint && make test && make web-lint && make web-test` — Expected: 모두 통과.
 - [ ] **Step 7: Commit** — `feat: 예약 전체 흐름 확인 스크립트와 Part B 마무리`
 

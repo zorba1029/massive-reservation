@@ -1,25 +1,25 @@
 # Step 1 Part A — 기반 Implementation Plan
 
-> 이 문서는 완료된 작업의 기록이다. 경로는 작성 당시의 것이며(`backend/step1/…`, `frontend/nextjs/…`, `infra/…`), 지금의 구조는 [CLAUDE.md](../../../CLAUDE.md)의 "저장소 구조"를 따른다.
+> 이 문서는 완료된 작업의 기록이다. 경로는 작성 당시의 것이며(`backend/phase1/…`, `frontend/nextjs/…`, `infra/…`), 지금의 구조는 [CLAUDE.md](../../../CLAUDE.md)의 "저장소 구조"를 따른다.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** 명령 하나(`make smoke`)로 로컬 환경을 띄우고, 가상 데이터를 넣고, 빈 부하 테스트와 정합성 검증을 돌려 보고서를 얻는 기반을 만든다.
 
-**Architecture:** Cargo 워크스페이스 두 개로 구성한다. 공용(`backend/common/rust/`: `domain`, `seeder`, `verifier`, DB 스키마)과 step 1의 예약 API(`backend/step1/rust-axum/`: `api`)다. 여기에 Docker Compose(MySQL, Prometheus, Grafana)를 더한다. 예약 기능은 아직 없다. API 서버는 상태 확인·서버 시각·지표 엔드포인트만 가지며, Part B가 그 위에 예약 로직을 얹는다. 스키마, 가상 데이터, 부하 시나리오, 검증 도구는 모든 step이 공용으로 쓴다.
+**Architecture:** Cargo 워크스페이스 두 개로 구성한다. 공용(`backend/common/rust/`: `domain`, `seeder`, `verifier`, DB 스키마)과 phase 1의 예약 API(`backend/phase1/rust-axum/`: `api`)다. 여기에 Docker Compose(MySQL, Prometheus, Grafana)를 더한다. 예약 기능은 아직 없다. API 서버는 상태 확인·서버 시각·지표 엔드포인트만 가지며, Part B가 그 위에 예약 로직을 얹는다. 스키마, 가상 데이터, 부하 시나리오, 검증 도구는 모든 phase가 공용으로 쓴다.
 
 **Tech Stack:** Rust 1.100 (edition 2024), Axum, Tokio, sqlx(MySQL), clap, serde, `metrics` + `metrics-exporter-prometheus`, MySQL 8.4, k6, Prometheus, Grafana, Docker Compose v5, GNU Make. **모든 도구는 Docker 컨테이너 안에서 실행한다.**
 
-**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) — 3장(도메인·규칙), 4장(부하 모델), 6.4(MySQL 설계), 9장(측정), 11장(저장소 구조). 그리고 [step1-PLAN.md](../PLAN.md) — 이 문서는 그 9장의 "A 기반"에 해당한다. 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
+**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) — 3장(도메인·규칙), 4장(부하 모델), 6.4(MySQL 설계), 9장(측정), 11장(저장소 구조). 그리고 [phase1-PLAN.md](../PLAN.md) — 이 문서는 그 9장의 "A 기반"에 해당한다. 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
 
 ## Global Constraints
 
 - **개발 환경은 전부 Docker다.** 호스트에 필요한 것은 Docker, make, git뿐이다. cargo, sqlx, k6, jq, node를 호스트에서 직접 실행하지 않는다. 모든 Make 대상은 `docker compose -f infra/docker-compose.yml`을 통해 컨테이너 안에서 실행한다(아래에서 `$(DC)`로 줄여 쓴다). 컨테이너끼리는 서비스 이름으로 통신한다: `mysql:3306`, `api:8080`.
-- 디렉터리: 공용 코드는 `backend/common/rust/`, step 1의 예약 API는 `backend/step1/rust-axum/`, 프런트엔드는 `frontend/nextjs/`(Part B에서 생성). 공용 워크스페이스는 step 워크스페이스에 의존하지 않는다. step 워크스페이스는 공용 크레이트를 경로 의존성(`../../common/rust/crates/domain`)으로 쓴다.
-- cargo 명령은 해당 워크스페이스를 작업 디렉터리로 한 dev 컨테이너에서 실행한다: 공용은 `$(DEV_COMMON)`, step은 `$(DEV_STEP)`(Task 1). 아래 Task의 `cargo ...` 명령은 그 Task가 다루는 크레이트의 워크스페이스에서 실행한다는 뜻이다.
+- 디렉터리: 공용 코드는 `backend/common/rust/`, phase 1의 예약 API는 `backend/phase1/rust-axum/`, 프런트엔드는 `frontend/nextjs/`(Part B에서 생성). 공용 워크스페이스는 phase 워크스페이스에 의존하지 않는다. phase 워크스페이스는 공용 크레이트를 경로 의존성(`../../common/rust/crates/domain`)으로 쓴다.
+- cargo 명령은 해당 워크스페이스를 작업 디렉터리로 한 dev 컨테이너에서 실행한다: 공용은 `$(DEV_COMMON)`, phase는 `$(DEV_PHASE)`(Task 1). 아래 Task의 `cargo ...` 명령은 그 Task가 다루는 크레이트의 워크스페이스에서 실행한다는 뜻이다.
 - DB 스키마는 공용이며 추가만 한다(PLAN.md 8장).
 - 그 밖의 디렉터리: `infra/`, `loadtest/`, `scenarios/`, `scripts/`, `docs/`는 저장소 최상위에 둔다.
-- Part A에는 Redis, 프런트엔드, 예약 기능을 넣지 않는다. Redis는 step 1의 Part F, 프런트엔드는 Part B에서 넣는다.
+- Part A에는 Redis, 프런트엔드, 예약 기능을 넣지 않는다. Redis는 phase 1의 Part F, 프런트엔드는 Part B에서 넣는다.
 - 모든 테이블에 `complex_id` 컬럼을 둔다.
 - 설정값을 코드에 고정하지 않는다: 단지 수, 입주민 수, 강좌·반 수, 정원(기본 15), 1인당 상한(기본 3), 오픈·마감 시각.
 - DB 최종 방어선(PLAN.md 6.5)은 반드시 존재한다: 정원 CHECK, `reservations(class_id, user_id)` 유일, `user_round_quota`의 `CHECK (reserved_count <= max_count)`, `user_slots(round_id, user_id, slot_id)` 유일, `reservation_events(event_id)` 유일, `reservation_events(complex_id, user_id, idem_key)` 유일.
@@ -58,7 +58,7 @@ massive-reservation/
 │   │       ├── seeder/tests/seed.rs
 │   │       ├── verifier/src/{main.rs, lib.rs, checks.rs, report.rs}
 │   │       └── verifier/tests/{schema.rs, checks.rs}
-│   └── step1/rust-axum/                 # step 1 예약 API 워크스페이스
+│   └── phase1/rust-axum/                 # phase 1 예약 API 워크스페이스
 │       ├── Cargo.toml, .sqlx/
 │       └── crates/api/
 │           ├── src/{main.rs, lib.rs, config.rs, routes.rs, metrics.rs}
@@ -73,9 +73,9 @@ massive-reservation/
 ├── loadtest/
 │   ├── lib/arrival.js                   # 도착 시각 모델, 서버 시각 보정
 │   └── scenarios/smoke.js
-├── scenarios/step1_base.toml            # 가상 데이터·부하 규모 설정
+├── scenarios/phase1_base.toml            # 가상 데이터·부하 규모 설정
 ├── scripts/report.sh
-└── docs/reports/step1/                  # 실행 결과 보고서
+└── docs/reports/phase1/                  # 실행 결과 보고서
 ```
 
 ---
@@ -85,19 +85,19 @@ massive-reservation/
 **Files:**
 - Create: `.gitignore`, `Makefile`, `infra/docker-compose.yml`, `infra/docker/dev.Dockerfile`, `backend/rust-toolchain.toml`
 - Create (공용): `backend/common/rust/Cargo.toml`, `backend/common/rust/crates/{domain,seeder,verifier}/Cargo.toml`와 각 `src/lib.rs`(빈 모듈), `seeder`·`verifier`의 `src/main.rs`
-- Create (step 1): `backend/step1/rust-axum/Cargo.toml`, `backend/step1/rust-axum/crates/api/Cargo.toml`, `src/lib.rs`, `src/main.rs`
+- Create (phase 1): `backend/phase1/rust-axum/Cargo.toml`, `backend/phase1/rust-axum/crates/api/Cargo.toml`, `src/lib.rs`, `src/main.rs`
 - Create: `frontend/nextjs/README.md`(한 줄: Part B에서 생성)
 
 **Interfaces:**
 - Produces:
-  - 공용 워크스페이스 멤버 `domain`, `seeder`, `verifier`. step 1 워크스페이스 멤버 `api`(`domain`을 경로 의존성으로 가진다).
+  - 공용 워크스페이스 멤버 `domain`, `seeder`, `verifier`. phase 1 워크스페이스 멤버 `api`(`domain`을 경로 의존성으로 가진다).
   - compose 서비스 `dev`: `dev.Dockerfile`로 빌드, 저장소 전체를 `/workspace`에 마운트, 기본 작업 디렉터리 `/workspace/backend`, 환경 변수 `CARGO_TARGET_DIR=/cargo-target`, 이름 있는 볼륨 `cargo-registry`(`/usr/local/cargo/registry`)와 `cargo-target`(`/cargo-target` — 두 워크스페이스가 함께 써서 의존성 빌드를 공유한다), compose 프로필 `tools`(`up`으로는 뜨지 않고 `run`으로만 실행).
   - Makefile 변수:
-    - `STEP ?= step1`
+    - `PHASE ?= phase1`
     - `DC = docker compose -f infra/docker-compose.yml`
     - `DEV_COMMON = $(DC) run --rm -w /workspace/backend/common/rust dev`
-    - `DEV_STEP = $(DC) run --rm -w /workspace/backend/$(STEP)/rust-axum dev`
-  - Make 대상 `test`, `lint`, `fmt`(각각 공용과 `$(STEP)` 워크스페이스 둘 다에 대해 실행), `shell-common`, `shell`(`$(STEP)` 워크스페이스의 bash).
+    - `DEV_PHASE = $(DC) run --rm -w /workspace/backend/$(PHASE)/rust-axum dev`
+  - Make 대상 `test`, `lint`, `fmt`(각각 공용과 `$(PHASE)` 워크스페이스 둘 다에 대해 실행), `shell-common`, `shell`(`$(PHASE)` 워크스페이스의 bash).
 
 - [ ] **Step 1: `git init`, 기본 브랜치 `main`.** `.gitignore`에 `target/`, `.env`, `node_modules/`, `loadtest/out/`, `.DS_Store`.
 - [ ] **Step 2: `dev.Dockerfile`** — 기반 `rust:1.100-bookworm`, `rustup component add rustfmt clippy`, `cargo install sqlx-cli --no-default-features --features mysql,rustls --locked`, apt로 `jq`, `curl`, `default-mysql-client` 설치.
@@ -132,7 +132,7 @@ massive-reservation/
 - Modify: `backend/common/rust/crates/verifier/Cargo.toml` (sqlx `mysql`, `runtime-tokio`, `chrono`, `macros`, `migrate`)
 
 **Interfaces:**
-- Produces: 아래 테이블과 컬럼 이름. 이후 모든 Task와 모든 step이 이 이름을 쓴다.
+- Produces: 아래 테이블과 컬럼 이름. 이후 모든 Task와 모든 phase가 이 이름을 쓴다.
 
 ```sql
 -- 모든 id는 BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, 모든 시각은 DATETIME(6) UTC
@@ -216,13 +216,13 @@ user_slots  (round_id, user_id, slot_id SMALLINT UNSIGNED, complex_id, class_id,
 ### Task 5: 가상 데이터 생성기 (seeder)
 
 **Files:**
-- Create: `backend/common/rust/crates/seeder/src/{config.rs, generate.rs, insert.rs}`, `backend/common/rust/crates/seeder/tests/seed.rs`, `scenarios/step1_base.toml`
+- Create: `backend/common/rust/crates/seeder/src/{config.rs, generate.rs, insert.rs}`, `backend/common/rust/crates/seeder/tests/seed.rs`, `scenarios/phase1_base.toml`
 - Modify: `backend/common/rust/crates/seeder/src/{main.rs, lib.rs}`, `Makefile`
 
 **Interfaces:**
 - Consumes: Task 3 테이블, Task 4 `Schedule`.
 - Produces:
-  - 설정 파일 형식 (`scenarios/step1_base.toml`이 기본값을 담는다):
+  - 설정 파일 형식 (`scenarios/phase1_base.toml`이 기본값을 담는다):
     ```toml
     seed = 42
     complexes = 1
@@ -241,7 +241,7 @@ user_slots  (round_id, user_id, slot_id SMALLINT UNSIGNED, complex_id, class_id,
   - `pub async fn seed(pool: &MySqlPool, cfg: &SeedConfig, reset: bool) -> Result<SeedSummary, SeedError>`
   - `pub struct SeedSummary { pub complexes: u64, pub users: u64, pub classes: u64, pub class_slots: u64, pub rounds: u64 }`
   - `SeedError::NotEmpty` — `complexes`에 행이 있고 `reset == false`일 때.
-  - CLI: `seeder --config <path> [--reset]`, 성공 시 `SeedSummary`를 JSON 한 줄로 출력. Make 대상 `seed` = `$(DEV_COMMON) cargo run --release -p seeder -- --config /workspace/$(SCENARIO) $(SEED_ARGS)`(기본 `SCENARIO=scenarios/step1_base.toml`).
+  - CLI: `seeder --config <path> [--reset]`, 성공 시 `SeedSummary`를 JSON 한 줄로 출력. Make 대상 `seed` = `$(DEV_COMMON) cargo run --release -p seeder -- --config /workspace/$(SCENARIO) $(SEED_ARGS)`(기본 `SCENARIO=scenarios/phase1_base.toml`).
   - 로그인 이름 규칙: `c{complex_id}_u{n}` (n은 1부터). k6가 이 규칙으로 계정을 만든다.
 
 결정 사항:
@@ -268,8 +268,8 @@ user_slots  (round_id, user_id, slot_id SMALLINT UNSIGNED, complex_id, class_id,
 ### Task 6: API 서버 뼈대와 지표
 
 **Files:**
-- Create: `backend/step1/rust-axum/crates/api/src/{config.rs, routes.rs, metrics.rs}`, `backend/step1/rust-axum/crates/api/tests/http.rs`
-- Modify: `backend/step1/rust-axum/crates/api/src/{main.rs, lib.rs}`, `Makefile`
+- Create: `backend/phase1/rust-axum/crates/api/src/{config.rs, routes.rs, metrics.rs}`, `backend/phase1/rust-axum/crates/api/tests/http.rs`
+- Modify: `backend/phase1/rust-axum/crates/api/src/{main.rs, lib.rs}`, `Makefile`
 
 **Interfaces:**
 - Produces:
@@ -287,7 +287,7 @@ user_slots  (round_id, user_id, slot_id SMALLINT UNSIGNED, complex_id, class_id,
     - `db_pool_acquire_duration_seconds{pool}` (히스토그램 — 연결을 얻기까지 기다린 시간. Part A에서는 `/healthz`의 `SELECT 1`에서 `pool="default"`로 기록)
     - 모든 HTTP 지표에 `traffic` 라벨을 둔다: 요청 헤더 `X-Traffic-Kind`(`background`, `browse`, `reserve`) 값, 없으면 `other`. 평소 트래픽과 예약 폭주의 지연을 따로 보기 위함이다.
   - `route` 라벨은 실제 경로가 아닌 **경로 패턴**(`MatchedPath`)이다. 일치하는 경로가 없으면 `"unmatched"`.
-  - compose 서비스 `api`: `dev` 이미지를 쓰고 작업 디렉터리는 `/workspace/backend/${STEP:-step1}/rust-axum`, 명령은 `cargo run --release -p api`, 포트 `${API_HOST_PORT:-8080}:8080`, `mysql`이 healthy일 때 시작, `healthcheck`는 `curl -f localhost:8080/healthz`(시작 유예 300초 — 첫 릴리스 빌드 시간). Make 대상 `api` = `$(DC) up -d --wait api`, `api-logs`, `api-stop`. SIGINT/SIGTERM에 진행 중인 요청을 끝내고 종료.
+  - compose 서비스 `api`: `dev` 이미지를 쓰고 작업 디렉터리는 `/workspace/backend/${PHASE:-phase1}/rust-axum`, 명령은 `cargo run --release -p api`, 포트 `${API_HOST_PORT:-8080}:8080`, `mysql`이 healthy일 때 시작, `healthcheck`는 `curl -f localhost:8080/healthz`(시작 유예 300초 — 첫 릴리스 빌드 시간). Make 대상 `api` = `$(DC) up -d --wait api`, `api-logs`, `api-stop`. SIGINT/SIGTERM에 진행 중인 요청을 끝내고 종료.
 
 - [ ] **Step 1: 실패하는 테스트 작성** (`tests/http.rs`, `tower::ServiceExt::oneshot`, `#[sqlx::test]`):
   - `healthz_ok`: 200, 본문 `{"status":"ok"}`.
@@ -397,19 +397,19 @@ user_slots  (round_id, user_id, slot_id SMALLINT UNSIGNED, complex_id, class_id,
 ### Task 10: 한 번에 실행하기와 기반 보고서
 
 **Files:**
-- Create: `scripts/report.sh`, `docs/reports/step1/smoke.md`(스크립트가 생성)
+- Create: `scripts/report.sh`, `docs/reports/phase1/smoke.md`(스크립트가 생성)
 - Modify: `Makefile`, `CLAUDE.md`("현재 상태"와 "명령" 절)
 
 **Interfaces:**
 - Consumes: 앞선 모든 Make 대상, `loadtest/out/summary.json`, verifier 보고서.
 - Produces:
-  - `make smoke` = `up` → `migrate` → `seed --reset` → `api`(compose 서비스로 시작, healthy가 될 때까지 대기) → `loadtest` → `verify --out loadtest/out/verify.json` → `report.sh step1 smoke` → `api-stop`. 어느 단계든 실패하면 `api-stop`을 실행하고 0이 아닌 코드로 끝난다.
-  - `scripts/report.sh <step> <name>` — dev 컨테이너 안에서 실행(`$(DEV_COMMON) /workspace/scripts/report.sh`)하며 `docs/reports/<step>/<name>.md` 작성. git 커밋은 Makefile이 호스트에서 구해 환경 변수 `GIT_COMMIT`으로 넘긴다. 내용: 실행 시각(UTC), git 커밋, 시나리오 설정 전문, 부하 발생기와 서버가 같은 장비인지 여부, Docker에 할당된 CPU 수와 메모리(`nproc`, `/proc/meminfo`), k6 요약(요청 수, 실패율, `http_req_duration` p50·p95·p99), verifier 결과(확정 수, 위반 목록), 통과 여부.
+  - `make smoke` = `up` → `migrate` → `seed --reset` → `api`(compose 서비스로 시작, healthy가 될 때까지 대기) → `loadtest` → `verify --out loadtest/out/verify.json` → `report.sh phase1 smoke` → `api-stop`. 어느 단계든 실패하면 `api-stop`을 실행하고 0이 아닌 코드로 끝난다.
+  - `scripts/report.sh <phase> <name>` — dev 컨테이너 안에서 실행(`$(DEV_COMMON) /workspace/scripts/report.sh`)하며 `docs/reports/<phase>/<name>.md` 작성. git 커밋은 Makefile이 호스트에서 구해 환경 변수 `GIT_COMMIT`으로 넘긴다. 내용: 실행 시각(UTC), git 커밋, 시나리오 설정 전문, 부하 발생기와 서버가 같은 장비인지 여부, Docker에 할당된 CPU 수와 메모리(`nproc`, `/proc/meminfo`), k6 요약(요청 수, 실패율, `http_req_duration` p50·p95·p99), verifier 결과(확정 수, 위반 목록), 통과 여부.
 
 - [ ] **Step 1: 스크립트와 `smoke` 대상 작성.** `jq`로 두 JSON을 읽는다.
-- [ ] **Step 2: 깨끗한 상태에서 전체 실행.** Run: `make reset && make smoke` — Expected: 종료 코드 0, `docs/reports/step1/smoke.md` 생성, 보고서에 요청 실패율 0%, 위반 0건, "같은 장비에서 실행" 표시.
+- [ ] **Step 2: 깨끗한 상태에서 전체 실행.** Run: `make reset && make smoke` — Expected: 종료 코드 0, `docs/reports/phase1/smoke.md` 생성, 보고서에 요청 실패율 0%, 위반 0건, "같은 장비에서 실행" 표시.
 - [ ] **Step 3: 실패 전파 확인.** DB에 정원 초과 행을 직접 넣은 뒤(`UPDATE`가 아니라 확정 예약 16건 삽입) Run: `make verify; echo $?` — Expected: `2`. 확인 후 `make seed --reset` 상당의 명령으로 원복.
-- [ ] **Step 4: CLAUDE.md 갱신.** "현재 상태"를 `step 1 Part A 완료, Part B 시작 전`으로, "명령" 절을 실제 Make 대상(`up`, `down`, `reset`, `migrate`, `seed`, `api`, `test`, `lint`, `loadtest`, `verify`, `smoke`)과 한 줄 설명으로 채운다.
+- [ ] **Step 4: CLAUDE.md 갱신.** "현재 상태"를 `phase 1 Part A 완료, Part B 시작 전`으로, "명령" 절을 실제 Make 대상(`up`, `down`, `reset`, `migrate`, `seed`, `api`, `test`, `lint`, `loadtest`, `verify`, `smoke`)과 한 줄 설명으로 채운다.
 - [ ] **Step 5: 전체 확인.** Run: `make lint && make test` — Expected: 경고 0, 전부 통과.
 - [ ] **Step 6: Commit** — `feat: make smoke 한 번에 실행과 보고서`
 
@@ -417,7 +417,7 @@ user_slots  (round_id, user_id, slot_id SMALLINT UNSIGNED, complex_id, class_id,
 
 ## Part A 완료 기준
 
-`make reset && make smoke` 한 번으로 환경이 뜨고, 가상 데이터가 들어가고, 부하 테스트와 정합성 검증이 돌고, `docs/reports/step1/smoke.md`가 만들어진다.
+`make reset && make smoke` 한 번으로 환경이 뜨고, 가상 데이터가 들어가고, 부하 테스트와 정합성 검증이 돌고, `docs/reports/phase1/smoke.md`가 만들어진다.
 
 ## 이 계획에 없는 것 (Part B 이후)
 

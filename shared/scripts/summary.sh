@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # 여러 측정의 수치를 한 표로 묶는다(중앙값, 최솟값, 최댓값). dev 컨테이너 안에서 실행한다.
-# 사용법: summary.sh <step> <출력 이름> <측정 이름>...
+# 사용법: summary.sh <phase> <출력 이름> <측정 이름>...
 # 입력: <RUN_DIR>/runs/<측정 이름>.json (measure-report.sh가 만든다)
-# 출력: <step>/docs/reports/<출력 이름>.md
+# 출력: <phase>/docs/reports/<출력 이름>.md
 # 무효이거나 정합성이 깨진 실행은 표에서 빼고 따로 적는다.
 set -euo pipefail
 
-step="${1:?step이 필요하다}"
+phase="${1:?phase가 필요하다}"
 out_name="${2:?출력 이름이 필요하다}"
 shift 2
 if [ "$#" -eq 0 ]; then
   echo "측정 이름이 하나 이상 필요하다" >&2
   exit 1
 fi
-root="/workspace/$step"
+root="/workspace/$phase"
 run_dir="${RUN_DIR:-$root/out}"
 report_dir="${REPORT_DIR:-$root/docs/reports}"
 out="$report_dir/$out_name.md"
@@ -63,4 +63,4 @@ jq -rs --arg title "$out_name" '
   end)
 ' "${files[@]}" > "$out"
 
-echo "요약: $step/docs/reports/$out_name.md"
+echo "요약: $phase/docs/reports/$out_name.md"

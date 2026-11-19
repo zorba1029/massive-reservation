@@ -5,6 +5,6 @@ node_modules/
 .DS_Store
 .superpowers/
 .omc/
-# step별 DB 데이터와 측정 산출물
+# phase별 DB 데이터와 측정 산출물
 data/
 out/

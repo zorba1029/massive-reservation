@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # 부하 테스트 결과 보고서를 만든다. dev 컨테이너 안에서 실행한다.
-# 사용법: report.sh <step> <name>
-# 입력: <step>/out/summary.json(k6), <step>/out/verify.json(정합성 검증), <step>의 시나리오 설정 파일
-# 출력: <step>/docs/reports/<name>.md
+# 사용법: report.sh <phase> <name>
+# 입력: <phase>/out/summary.json(k6), <phase>/out/verify.json(정합성 검증), <phase>의 시나리오 설정 파일
+# 출력: <phase>/docs/reports/<name>.md
 set -euo pipefail
 
-step="${1:?step이 필요하다 (예: step1)}"
+phase="${1:?phase가 필요하다 (예: phase1)}"
 name="${2:?보고서 이름이 필요하다 (예: smoke)}"
-root="/workspace/$step"
+root="/workspace/$phase"
 summary="$root/out/summary.json"
 verify="$root/out/verify.json"
-scenario="$root/${SCENARIO:-scenarios/step1_base.toml}"
+scenario="$root/${SCENARIO:-scenarios/phase1_base.toml}"
 out_dir="$root/docs/reports"
 out="$out_dir/$name.md"
 
@@ -66,7 +66,7 @@ if [ "$failure_rate" != "없음" ]; then
 fi
 
 {
-  echo "# 부하 테스트 보고서 — $step / $name"
+  echo "# 부하 테스트 보고서 — $phase / $name"
   echo
   echo "**결과: $verdict**"
   echo
@@ -80,7 +80,7 @@ fi
   echo "|---|---|"
   echo "| 실행 시각 (UTC) | $(date -u '+%Y-%m-%d %H:%M:%S') |"
   echo "| git 커밋 | ${GIT_COMMIT:-알 수 없음} |"
-  echo "| 대상 | ${STEP:-$step} |"
+  echo "| 대상 | ${PHASE:-$phase} |"
   echo "| 동시 접속자 | ${USERS:-1500 (기본값)} |"
   echo "| 평소 트래픽 | 초당 ${BG_RPS:-50 (기본값)}건 |"
   echo "| 부하 발생기 | ${K6_VERSION:-k6} |"
@@ -130,5 +130,5 @@ fi
   fi
 } > "$out"
 
-echo "보고서: $step/docs/reports/$name.md ($verdict)"
+echo "보고서: $phase/docs/reports/$name.md ($verdict)"
 [ "$verdict" = "통과" ]

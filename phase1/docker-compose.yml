@@ -1,12 +1,12 @@
-# 이 step의 개발 환경 전체. 호스트에는 Docker, make, git만 필요하다.
+# 이 phase의 개발 환경 전체. 호스트에는 Docker, make, git만 필요하다.
 #
-# step은 독립된 프로젝트다: Docker 프로젝트 이름, DB 데이터, 호스트 포트가 step마다 다르다.
-# 그래서 여러 step을 나란히 띄워 같은 부하로 비교할 수 있다.
-# STEP과 포트 값은 이 폴더의 Makefile이 정해서 넘긴다. make를 통해 실행한다.
+# phase는 독립된 프로젝트다: Docker 프로젝트 이름, DB 데이터, 호스트 포트가 phase마다 다르다.
+# 그래서 여러 phase를 나란히 띄워 같은 부하로 비교할 수 있다.
+# PHASE와 포트 값은 이 폴더의 Makefile이 정해서 넘긴다. make를 통해 실행한다.
 #
 # 호스트에 여는 포트는 모두 이 컴퓨터(127.0.0.1)에서만 접속할 수 있다.
 # 개발용 서명 키와 비밀번호가 들어 있으므로 다른 기기에서 접속할 수 없게 둔다.
-name: massive-reservation-${STEP:?make로 실행한다 (STEP이 없다)}
+name: massive-reservation-${PHASE:?make로 실행한다 (PHASE가 없다)}
 
 x-dev: &dev
   build:
@@ -26,12 +26,12 @@ services:
   dev:
     <<: *dev
     profiles: [tools]
-    working_dir: /workspace/${STEP}/backend/rust-axum
+    working_dir: /workspace/${PHASE}/backend/rust-axum
 
-  # 이 step의 예약 API.
+  # 이 phase의 예약 API.
   api:
     <<: *dev
-    working_dir: /workspace/${STEP}/backend/rust-axum
+    working_dir: /workspace/${PHASE}/backend/rust-axum
     # 빌드한 뒤 실행 파일로 교체(exec)해서 종료 신호가 서버에 직접 전달되게 한다.
     command: sh -c "cargo build --release -p api && exec /cargo-target/release/api"
     environment:
@@ -55,21 +55,21 @@ services:
       start_period: 300s
     stop_grace_period: 15s
 
-  # 이 step의 화면(Next.js). 브라우저가 예약 API를 직접 호출하므로 API 주소는 호스트에서 보이는 주소다.
+  # 이 phase의 화면(Next.js). 브라우저가 예약 API를 직접 호출하므로 API 주소는 호스트에서 보이는 주소다.
   web:
     image: node:24-slim
-    working_dir: /workspace/${STEP}/frontend/nextjs
+    working_dir: /workspace/${PHASE}/frontend/nextjs
     command: npm run dev
     volumes:
       - ..:/workspace
-      - web-node-modules:/workspace/${STEP}/frontend/nextjs/node_modules
+      - web-node-modules:/workspace/${PHASE}/frontend/nextjs/node_modules
     environment:
       NEXT_PUBLIC_API_BASE_URL: http://localhost:${API_HOST_PORT}
       NEXT_TELEMETRY_DISABLED: "1"
     ports:
       - "127.0.0.1:${WEB_HOST_PORT}:3000"
 
-  # 부하 발생기. 시나리오는 모든 step이 함께 쓰고(shared/loadtest), 결과는 이 step의 out/에 남긴다.
+  # 부하 발생기. 시나리오는 모든 phase가 함께 쓰고(shared/loadtest), 결과는 이 phase의 out/에 남긴다.
   k6:
     image: grafana/k6:2.4.0
     profiles: [tools]
@@ -92,7 +92,7 @@ services:
     ports:
       - "127.0.0.1:${MYSQL_HOST_PORT}:3306"
     volumes:
-      # DB 데이터는 이 step의 폴더 안에 둔다. git에는 넣지 않는다.
+      # DB 데이터는 이 phase의 폴더 안에 둔다. git에는 넣지 않는다.
       - ./data/mysql:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-proot"]
@@ -131,7 +131,7 @@ services:
       - prometheus
 
 volumes:
-  # Rust 빌드 캐시는 모든 step이 함께 쓴다(이름을 고정해 step마다 다시 빌드하지 않게 한다).
+  # Rust 빌드 캐시는 모든 phase가 함께 쓴다(이름을 고정해 phase마다 다시 빌드하지 않게 한다).
   # 없으면 `make cache-volumes`로 만든다.
   cargo-registry:
     name: massive-reservation_cargo-registry
@@ -139,5 +139,5 @@ volumes:
   cargo-target:
     name: massive-reservation_cargo-target
     external: true
-  # 화면의 의존성은 step마다 따로 둔다(step마다 패키지가 다를 수 있다).
+  # 화면의 의존성은 phase마다 따로 둔다(phase마다 패키지가 다를 수 있다).
   web-node-modules:

@@ -1,4 +1,4 @@
-//! Prometheus 지표. 지표 이름은 모든 step이 그대로 쓴다.
+//! Prometheus 지표. 지표 이름은 모든 phase가 그대로 쓴다.
 //! 인스턴스마다 자기 레지스트리를 가져서 전역 상태가 없다.
 
 use std::time::Duration;
@@ -6,7 +6,7 @@ use std::time::Duration;
 use prometheus::{HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry, TextEncoder};
 
 /// 응답 시간 구간(초). 부하 테스트가 판정하는 기준(0.05, 0.2, 0.5, 1초 등)을 경계로 넣어
-/// 지표에서도 같은 기준을 구분할 수 있게 한다. 구간을 바꾸면 step 간 비교가 깨지므로 바꾸지 않는다.
+/// 지표에서도 같은 기준을 구분할 수 있게 한다. 구간을 바꾸면 phase 간 비교가 깨지므로 바꾸지 않는다.
 const DURATION_BUCKETS: [f64; 12] = [
     0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0, 2.0, 3.0,
 ];

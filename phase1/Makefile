@@ -1,21 +1,21 @@
-# 이 step의 Makefile. 모든 대상은 Docker 컨테이너 안에서 실행한다.
+# 이 phase의 Makefile. 모든 대상은 Docker 컨테이너 안에서 실행한다.
 # 호스트에는 Docker, make, git만 필요하다. 대상 목록: make help
 #
-# step은 독립된 프로젝트다. 이 폴더 이름이 곧 step 이름이다.
-#   - Docker 프로젝트 이름: massive-reservation-<step>
+# phase는 독립된 프로젝트다. 이 폴더 이름이 곧 phase 이름이다.
+#   - Docker 프로젝트 이름: massive-reservation-<phase>
 #   - DB 데이터: 이 폴더의 data/mysql
-#   - 호스트 포트: step1은 기본 포트, step2는 +100, step3은 +200
-# 다음 step을 시작할 때는 이 폴더를 통째로 복사한다(data, out 제외). 폴더 이름만 바꾸면 이름과 포트가 따라온다.
+#   - 호스트 포트: phase1은 기본 포트, phase2는 +100, phase3은 +200
+# 다음 phase를 시작할 때는 이 폴더를 통째로 복사한다(data, out 제외). 폴더 이름만 바꾸면 이름과 포트가 따라온다.
 -include .env
 
-STEP := $(notdir $(CURDIR))
-STEP_NUM := $(patsubst step%,%,$(STEP))
-ifeq ($(filter $(STEP_NUM),1 2 3 4 5 6 7 8 9),)
-$(error 폴더 이름이 step1, step2처럼 step<번호>여야 한다: '$(STEP)')
+PHASE := $(notdir $(CURDIR))
+PHASE_NUM := $(patsubst phase%,%,$(PHASE))
+ifeq ($(filter $(PHASE_NUM),1 2 3 4 5 6 7 8 9),)
+$(error 폴더 이름이 phase1, phase2처럼 phase<번호>여야 한다: '$(PHASE)')
 endif
 
-# step 번호에 따라 호스트 포트를 100씩 띄운다. .env나 명령줄에서 각 포트를 따로 정할 수도 있다.
-PORT_OFFSET := $(shell echo $$((($(STEP_NUM) - 1) * 100)))
+# phase 번호에 따라 호스트 포트를 100씩 띄운다. .env나 명령줄에서 각 포트를 따로 정할 수도 있다.
+PORT_OFFSET := $(shell echo $$((($(PHASE_NUM) - 1) * 100)))
 MYSQL_HOST_PORT ?= $(shell echo $$((3306 + $(PORT_OFFSET))))
 API_HOST_PORT ?= $(shell echo $$((8080 + $(PORT_OFFSET))))
 WEB_HOST_PORT ?= $(shell echo $$((3000 + $(PORT_OFFSET))))
@@ -23,13 +23,13 @@ PROMETHEUS_HOST_PORT ?= $(shell echo $$((9090 + $(PORT_OFFSET))))
 GRAFANA_HOST_PORT ?= $(shell echo $$((3001 + $(PORT_OFFSET))))
 
 # 가상 데이터 설정(이 폴더 기준 경로)과 부하 시나리오(shared/loadtest/scenarios의 파일 이름).
-SCENARIO ?= scenarios/step1_base.toml
+SCENARIO ?= scenarios/phase1_base.toml
 SCENARIO_JS ?= smoke.js
 REPORT_NAME ?= smoke
 
 export
 
-# Rust 빌드 캐시 볼륨은 모든 step이 함께 쓴다. 없으면 만든다(이미 있으면 아무 일도 하지 않는다).
+# Rust 빌드 캐시 볼륨은 모든 phase가 함께 쓴다. 없으면 만든다(이미 있으면 아무 일도 하지 않는다).
 CACHE_VOLUMES := $(shell docker volume create massive-reservation_cargo-registry >/dev/null 2>&1; \
 	docker volume create massive-reservation_cargo-target >/dev/null 2>&1; echo ok)
 
@@ -43,21 +43,21 @@ DC = docker compose
 endif
 # 터미널이 아닐 때는 TTY를 할당하지 않는다.
 TTY := $(shell [ -t 0 ] || echo -T)
-# 이 step의 Cargo 워크스페이스에서 명령을 실행한다.
+# 이 phase의 Cargo 워크스페이스에서 명령을 실행한다.
 DEV = $(DC) run --rm $(TTY) dev
-# 컨테이너 안에서 본 이 step의 폴더.
-IN_CONTAINER = /workspace/$(STEP)
+# 컨테이너 안에서 본 이 phase의 폴더.
+IN_CONTAINER = /workspace/$(PHASE)
 
 .PHONY: help ports up down reset migrate db seed api api-logs api-stop \
 	test lint fmt shell sqlx-prepare loadtest loadtest-selftest verify report smoke e2e measure summary \
 	web web-stop web-install web-test web-lint
 
 help: ## 대상 목록
-	@echo "$(STEP)의 대상 (접속 주소는 make ports)"
+	@echo "$(PHASE)의 대상 (접속 주소는 make ports)"
 	@grep -E '^[a-z0-9-]+:.*## ' $(firstword $(MAKEFILE_LIST)) | awk -F ':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
 
-ports: ## 이 step의 접속 주소
-	@echo "$(STEP) (Docker 프로젝트 massive-reservation-$(STEP), DB 데이터 $(STEP)/data/mysql)"
+ports: ## 이 phase의 접속 주소
+	@echo "$(PHASE) (Docker 프로젝트 massive-reservation-$(PHASE), DB 데이터 $(PHASE)/data/mysql)"
 	@echo "  화면        http://localhost:$(WEB_HOST_PORT)"
 	@echo "  예약 API    http://localhost:$(API_HOST_PORT)"
 	@echo "  Grafana     http://localhost:$(GRAFANA_HOST_PORT)"
@@ -74,7 +74,7 @@ up: ## MySQL과 관측 도구 기동 (MySQL이 준비될 때까지 최대 120초
 down: ## 컨테이너 중지 (DB 데이터는 유지)
 	$(DC) --profile tools down
 
-reset: ## 컨테이너를 내리고 이 step의 DB 데이터 삭제 (빌드 캐시는 유지)
+reset: ## 컨테이너를 내리고 이 phase의 DB 데이터 삭제 (빌드 캐시는 유지)
 	$(DC) --profile tools down
 	rm -rf data/mysql
 
@@ -138,8 +138,8 @@ verify: up ## 정합성 검증 (위반이 있으면 종료 코드 2)
 report: ## 마지막 부하 테스트와 검증 결과로 보고서 작성 (docs/reports/<이름>.md)
 	GIT_COMMIT="$$(git rev-parse --short HEAD)" \
 	K6_VERSION="$$($(DC) run --rm -T k6 version 2>/dev/null | head -1)" \
-	$(DC) run --rm $(TTY) -e GIT_COMMIT -e K6_VERSION -e STEP -e SCENARIO -e USERS -e BG_RPS -e LOADGEN_PLACEMENT \
-		-w /workspace dev shared/scripts/report.sh $(STEP) $(REPORT_NAME)
+	$(DC) run --rm $(TTY) -e GIT_COMMIT -e K6_VERSION -e PHASE -e SCENARIO -e USERS -e BG_RPS -e LOADGEN_PLACEMENT \
+		-w /workspace dev shared/scripts/report.sh $(PHASE) $(REPORT_NAME)
 
 smoke: ## 한 번에: 스키마 → 가상 데이터 → API → 부하 테스트 → 검증 → 보고서
 	@rm -f out/summary.json out/verify.json; \
@@ -155,7 +155,7 @@ smoke: ## 한 번에: 스키마 → 가상 데이터 → API → 부하 테스�
 # 측정 한 번. 이전 산출물을 지우고, 가상 데이터를 다시 만들고, API를 다시 띄운 뒤 부하 → 검증 → 서버 지표 → 보고서.
 # 어느 단계가 실패해도 보고서는 쓰고 0이 아닌 코드로 끝난다.
 # make는 실패한 명령의 종료 코드를 구별해 주지 않으므로, 검증 결과는 종료 코드가 아니라 verify.json으로 판단한다.
-MEASURE_ENV := GIT_COMMIT K6_VERSION STEP SCENARIO CONFIG_LABEL LOADGEN_PLACEMENT MYSQL_DATA_KIND
+MEASURE_ENV := GIT_COMMIT K6_VERSION PHASE SCENARIO CONFIG_LABEL LOADGEN_PLACEMENT MYSQL_DATA_KIND
 CONFIG_LABEL ?= L1
 MYSQL_DATA_KIND ?= 프로젝트 폴더(바인드 마운트)
 # 예약 흐름을 끄면 응답 기록이 없으므로 기록 대조 없이 DB만 검사한다.
@@ -178,16 +178,16 @@ measure: ## 측정 한 번 (가상 데이터를 지우고 다시 만든다). 예
 	GIT_COMMIT="$$(git rev-parse --short HEAD)$$(git diff --quiet HEAD || echo ' (커밋하지 않은 변경 있음)')" \
 	K6_VERSION="$$($(DC) run --rm -T --no-deps k6 version 2>/dev/null | head -1)" \
 	$(DC) run --rm $(TTY) $(foreach v,$(MEASURE_ENV),-e $(v)) \
-		-w /workspace dev shared/scripts/measure-report.sh $(STEP) $(NAME) || status=1; \
+		-w /workspace dev shared/scripts/measure-report.sh $(PHASE) $(NAME) || status=1; \
 	exit $$status
 
 summary: ## 여러 측정의 중앙값 표. 예: make summary NAMES="l1-1500-1 l1-1500-2 l1-1500-3" OUT=l1-1500
 	@test -n "$(NAMES)" -a -n "$(OUT)" || { echo 'NAMES="<측정 이름>..."과 OUT=<출력 이름>이 필요하다'; exit 1; }
-	$(DC) run --rm $(TTY) -w /workspace dev shared/scripts/summary.sh $(STEP) $(OUT) $(NAMES)
+	$(DC) run --rm $(TTY) -w /workspace dev shared/scripts/summary.sh $(PHASE) $(OUT) $(NAMES)
 
 e2e: ## 예약 전체 흐름 확인: 가상 데이터(열린 회차) → API → 로그인·예약·취소 → 정합성 검증
 	@trap '$(MAKE) --no-print-directory api-stop' EXIT; \
-	$(MAKE) --no-print-directory seed SEED_ARGS=--reset SCENARIO=scenarios/step1_dev.toml || exit 1; \
+	$(MAKE) --no-print-directory seed SEED_ARGS=--reset SCENARIO=scenarios/phase1_dev.toml || exit 1; \
 	$(MAKE) --no-print-directory api || exit 1; \
 	$(DC) run --rm $(TTY) -w $(IN_CONTAINER) dev scripts/e2e-reserve.sh || exit 1; \
 	$(MAKE) --no-print-directory verify

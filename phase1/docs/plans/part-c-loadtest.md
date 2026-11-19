@@ -8,7 +8,7 @@
 
 **Tech Stack:** k6(JavaScript), Rust(verifier, api), sqlx, Prometheus HTTP API, bash + jq, Docker Compose, GNU Make.
 
-**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) 4장(부하 모델), 8장(공통 통과 기준), 9장(테스트와 측정). [step1/docs/PLAN.md](../PLAN.md) 3장(규모와 부하), 7장(측정), 9장의 "C 부하 시나리오 완성", 12장(넘긴 항목). 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
+**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) 4장(부하 모델), 8장(공통 통과 기준), 9장(테스트와 측정). [phase1/docs/PLAN.md](../PLAN.md) 3장(규모와 부하), 7장(측정), 9장의 "C 부하 시나리오 완성", 12장(넘긴 항목). 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
 
 ## 확인을 받는 지점 (CLAUDE.md "작업 방식")
 
@@ -26,9 +26,9 @@
 ## Global Constraints
 
 - 전부 Docker 안에서 실행한다. 호스트에는 Docker, make, git만 필요하다.
-- 부하 시나리오와 보고서 스크립트는 `shared/`에 둔다. 모든 step이 같은 잣대로 재기 위해서다. step 1의 API에만 맞는 가정을 넣을 때는 주석으로 표시한다.
+- 부하 시나리오와 보고서 스크립트는 `shared/`에 둔다. 모든 phase가 같은 잣대로 재기 위해서다. phase 1의 API에만 맞는 가정을 넣을 때는 주석으로 표시한다.
 - 부하 테스트는 세 흐름을 함께 돌린다(평소 트래픽, 조회, 예약). 흐름을 끄는 것은 비교 실험용 설정으로만 한다.
-- 부하 모델의 모든 비율은 설정값이고 `[가정]`이다. 기본값은 [step1/docs/PLAN.md](../PLAN.md) 3장의 표와 같다.
+- 부하 모델의 모든 비율은 설정값이고 `[가정]`이다. 기본값은 [phase1/docs/PLAN.md](../PLAN.md) 3장의 표와 같다.
 - 예약의 첫 요청은 서버의 응답 속도와 무관하게 정해진 시각에 보낸다. 예정 시각과 실제 전송 시각의 차이를 기록하고, 차이가 크면 그 실행은 **무효**다.
 - 같은 초깃값(`SEED`)이면 같은 사용자가 같은 반을 같은 시각에 시도한다.
 - 클라이언트는 작업마다 새 멱등 키를 쓰고, 같은 작업을 다시 보낼 때만 같은 키를 쓴다.
@@ -64,7 +64,7 @@ shared/scripts/
 ├── report.sh                # (수정) 사용자 지표, 서버 지표, 유효성
 ├── server-metrics.sh        # Prometheus에서 서버 지표를 읽어 JSON으로
 └── summary.sh               # 여러 실행의 중앙값 표
-step1/
+phase1/
 ├── Makefile                 # (수정) loadtest-selftest, measure, summary
 ├── docker-compose.yml       # (수정) 이미지 버전 고정
 ├── docker-compose.volume.yml  # DB를 Docker 볼륨에 두는 비교 실험용
@@ -84,7 +84,7 @@ step1/
 
 **Files:**
 - Create: `shared/loadtest/lib/random.js`, `shared/loadtest/scenarios/selftest.js`
-- Modify: `step1/docker-compose.yml`, `step1/Makefile`
+- Modify: `phase1/docker-compose.yml`, `phase1/Makefile`
 
 **Interfaces:**
 - Produces:
@@ -113,7 +113,7 @@ step1/
 ### Task 2: API 지표 보강
 
 **Files:**
-- Create: `step1/backend/rust-axum/crates/api/src/db.rs`
+- Create: `phase1/backend/rust-axum/crates/api/src/db.rs`
 - Modify: `api/src/lib.rs`, `api/src/handlers/{mod.rs, catalog.rs, reservations.rs, background.rs, admin.rs}`, `api/src/auth.rs`, `api/src/routes.rs`, `api/tests/{http_catalog.rs, http.rs}`
 
 **Interfaces:**
@@ -191,12 +191,12 @@ step1/
 
 **Files:**
 - Create: `shared/loadtest/lib/client.js`, `shared/loadtest/scenarios/rush.js`
-- Modify: `step1/Makefile`
+- Modify: `phase1/Makefile`
 
 **Interfaces:**
-- Consumes: Task 1의 `random.js`, 기존 `arrival.js`, step 1의 API(로그인, 회차, 반 목록, 잔여석, 예약, 취소, 평소 기능, 관리 기능).
+- Consumes: Task 1의 `random.js`, 기존 `arrival.js`, phase 1의 API(로그인, 회차, 반 목록, 잔여석, 예약, 취소, 평소 기능, 관리 기능).
 - Produces:
-  - 환경 변수(모두 `[가정]`, 기본값은 step1/docs/PLAN.md 3장):
+  - 환경 변수(모두 `[가정]`, 기본값은 phase1/docs/PLAN.md 3장):
 
     | 변수 | 기본값 | 뜻 |
     |---|---|---|
@@ -247,9 +247,9 @@ step1/
 - [ ] **Step 1: 기록 방식 확인.** `console.log('{"evt":"probe"}')` 한 줄만 있는 임시 스크립트를 `--log-format raw --console-output /loadtest/out/probe.jsonl`로 실행한다. Expected: 파일의 내용이 정확히 `{"evt":"probe"}` 한 줄이다. **다르면**(앞에 시각·수준이 붙거나 따옴표가 이스케이프되면) `record()`가 한 줄을 `EVT<탭>` 접두어와 함께 내보내고, Make 대상이 `grep`과 `cut`으로 JSON만 골라 `events.jsonl`을 만들도록 한다. 어느 쪽을 썼는지 `client.js`의 주석에 적는다. 임시 스크립트는 지운다.
 - [ ] **Step 2: `client.js`와 `rush.js` 작성.**
 - [ ] **Step 3: 로그인 실패 시 멈추는지 확인.** Run: `make loadtest SCENARIO_JS=rush.js USERS=20 USERS_PER_COMPLEX=10` — Expected: 계정 수를 넘는다는 메시지로 시작 전에 멈춘다. 이어서 가상 데이터가 없는 DB에서 실행 — Expected: 로그인 실패 메시지로 멈추고 예약 요청은 0건.
-- [ ] **Step 4: 작은 규모로 끝까지 실행 (사용자 확인 후 — 가상 데이터를 다시 만든다).** 계정 200개짜리 단지(`scenarios/step1_dev.toml`)에서 `USERS=100 OPEN_IN_SEC=10 CANCEL_AFTER_SEC=15 REGRAB_SEC=10`으로 실행한다. Expected:
+- [ ] **Step 4: 작은 규모로 끝까지 실행 (사용자 확인 후 — 가상 데이터를 다시 만든다).** 계정 200개짜리 단지(`scenarios/phase1_dev.toml`)에서 `USERS=100 OPEN_IN_SEC=10 CANCEL_AFTER_SEC=15 REGRAB_SEC=10`으로 실행한다. Expected:
   - `events.jsonl`에 `reserve` 기록이 100건 이상, `cancel` 기록이 1건 이상.
-  - `make verify VERIFY_ARGS="--events /workspace/step1/out/events.jsonl"` → 위반 0건, `client.users == 100`.
+  - `make verify VERIFY_ARGS="--events /workspace/phase1/out/events.jsonl"` → 위반 0건, `client.users == 100`.
   - `user_confirmed`가 0보다 크고 1 이하, `send_lag_ms` p99 < 200.
 - [ ] **Step 5: 재현성 확인.** 같은 `SEED`로 두 번 실행해, 사용자별 "첫 번째로 시도한 반"의 목록이 같은지 비교한다(`jq`로 `seq == 1`인 기록의 `user_id, class_id`를 뽑아 정렬한 뒤 `diff`). Expected: 차이 없음. `SEED=43`은 다르다.
 - [ ] **Step 6: 커밋 (사용자 확인 후)** — `feat(loadtest): 오픈 폭주 시나리오와 응답 기록`
@@ -258,7 +258,7 @@ step1/
 
 **Files:**
 - Create: `shared/scripts/server-metrics.sh`, `shared/scripts/summary.sh`
-- Modify: `shared/scripts/report.sh`, `step1/Makefile`
+- Modify: `shared/scripts/report.sh`, `phase1/Makefile`
 
 **Interfaces:**
 - Consumes: `out/summary.json`(k6), `out/events.jsonl`, `out/verify.json`(Task 3), Prometheus.
@@ -302,21 +302,21 @@ step1/
 - [ ] **Step 1: 실패 경로부터 확인할 준비.** `report.sh`가 산출물이 없을 때 "무효(…없음)"를 쓰는 기존 동작을 새 구성에서도 유지한다. 테스트용으로 `out/`에 일부 파일만 두고 `report.sh`를 실행하는 방법을 정한다(스크립트의 입력 폴더를 환경 변수 `RUN_DIR`로 받을 수 있게 한다).
 - [ ] **Step 2: 스크립트 작성.** `report.sh`, `server-metrics.sh`, `summary.sh`, Make 대상 `measure`, `summary`.
 - [ ] **Step 3: 무효 판정 확인.** 준비한 가짜 산출물로: (가) `send_lag_ms` p99가 500인 `summary.json` → 보고서 첫 줄 "무효(부하 발생기가 밀림)", 종료 코드 0 아님. (나) `events.jsonl` 없음 → "무효(응답 기록 없음)". (다) `verify.json`에 위반 1건 → "정합성 위반 1건", 성능 표에 "무효" 표시.
-- [ ] **Step 4: 작은 규모로 끝까지 (사용자 확인 후 — 가상 데이터를 다시 만든다).** Run: `make measure NAME=trial USERS=100 SCENARIO=scenarios/step1_dev.toml OPEN_IN_SEC=10 CANCEL_AFTER_SEC=15 REGRAB_SEC=10` — Expected: 종료 코드 0, `docs/reports/trial.md`의 첫 줄이 "유효, 정합성 통과", 서버 표의 값이 `null`이 아니다, `out/runs/trial.json` 생성. 확인 후 `trial` 보고서는 지운다(사용자 확인).
+- [ ] **Step 4: 작은 규모로 끝까지 (사용자 확인 후 — 가상 데이터를 다시 만든다).** Run: `make measure NAME=trial USERS=100 SCENARIO=scenarios/phase1_dev.toml OPEN_IN_SEC=10 CANCEL_AFTER_SEC=15 REGRAB_SEC=10` — Expected: 종료 코드 0, `docs/reports/trial.md`의 첫 줄이 "유효, 정합성 통과", 서버 표의 값이 `null`이 아니다, `out/runs/trial.json` 생성. 확인 후 `trial` 보고서는 지운다(사용자 확인).
 - [ ] **Step 5: 요약 확인.** 같은 설정으로 `trial-1`, `trial-2`를 만들고 `make summary NAMES="trial-1 trial-2" OUT=trial-summary` — Expected: 두 실행의 값과 중앙값이 표에 있다. 확인 후 지운다(사용자 확인).
 - [ ] **Step 6: 커밋 (사용자 확인 후)** — `feat: 한 명령 측정과 보고서(사용자·서버 지표, 유효성)`
 
 ### Task 6: 첫 측정 — L1, 1,500명
 
 **Files:**
-- Create: `step1/docker-compose.volume.yml`, `step1/docs/reports/l1-1500-*.md`, `step1/docs/reports/l1-1500.md`(요약과 관찰)
-- Modify: `step1/Makefile`
+- Create: `phase1/docker-compose.volume.yml`, `phase1/docs/reports/l1-1500-*.md`, `phase1/docs/reports/l1-1500.md`(요약과 관찰)
+- Modify: `phase1/Makefile`
 
 **Interfaces:**
 - Consumes: Task 5의 `make measure`, `make summary`.
 - Produces:
   - `docker-compose.volume.yml`: MySQL의 데이터 위치를 Docker 볼륨(`mysql-bench`)으로 바꾸는 덮어쓰기 파일. `make … DATA=volume`일 때만 함께 쓴다. 보고서의 `MYSQL_DATA_KIND`가 `Docker 볼륨`으로 기록된다.
-  - 측정 목록(가상 데이터: `scenarios/step1_base.toml`, 계정 3,500개, 50반, 750석):
+  - 측정 목록(가상 데이터: `scenarios/phase1_base.toml`, 계정 3,500개, 50반, 750석):
 
     | 이름 | 설정 | 횟수 | 목적 |
     |---|---|---|---|
@@ -337,17 +337,17 @@ step1/
   - 거절할 때마다 드는 멱등 키 재확인의 비용: 거절 응답의 서버 측 p99와 `queries` 수.
   - 이 측정이 **말해 주지 않는 것**: 노트북의 Docker, 부하 발생기와 같은 장비, 가정인 부하 모델.
 - [ ] **Step 5: 볼륨 정리 (사용자 확인 후).** 비교용 Docker 볼륨을 지운다.
-- [ ] **Step 6: 커밋 (사용자 확인 후)** — `docs(step1): L1 1,500명 첫 측정 보고서`
+- [ ] **Step 6: 커밋 (사용자 확인 후)** — `docs(phase1): L1 1,500명 첫 측정 보고서`
 
 ### Task 7: 마무리
 
 **Files:**
-- Modify: `CLAUDE.md`, `step1/docs/PLAN.md`, `step1/docs/plans/part-c-loadtest.md`(실행 중 바뀐 결정 기록)
+- Modify: `CLAUDE.md`, `phase1/docs/PLAN.md`, `phase1/docs/plans/part-c-loadtest.md`(실행 중 바뀐 결정 기록)
 
-- [ ] **Step 1: CLAUDE.md 갱신.** "현재 상태"를 `step 1 Part C 완료, Part D 시작 전`으로. "명령" 표에 `make measure`, `make summary`, `make loadtest-selftest`를 추가하고, `make measure`가 가상 데이터를 지운다는 점을 "작업 방식"의 표에 넣는다.
-- [ ] **Step 2: step1/docs/PLAN.md 12장 정리.** 이번에 처리한 항목을 지운다: 검증 도구의 일관된 시점, 요청 ID 대조, 사용법 오류의 종료 코드, 이미지 버전 고정, 난수 초깃값, 조회 경로의 연결 대기 지표, 메서드 라벨, DB 저장 위치의 영향, 멱등 키 재확인 비용. 새로 넘기는 항목이 있으면 추가한다.
+- [ ] **Step 1: CLAUDE.md 갱신.** "현재 상태"를 `phase 1 Part C 완료, Part D 시작 전`으로. "명령" 표에 `make measure`, `make summary`, `make loadtest-selftest`를 추가하고, `make measure`가 가상 데이터를 지운다는 점을 "작업 방식"의 표에 넣는다.
+- [ ] **Step 2: phase1/docs/PLAN.md 12장 정리.** 이번에 처리한 항목을 지운다: 검증 도구의 일관된 시점, 요청 ID 대조, 사용법 오류의 종료 코드, 이미지 버전 고정, 난수 초깃값, 조회 경로의 연결 대기 지표, 메서드 라벨, DB 저장 위치의 영향, 멱등 키 재확인 비용. 새로 넘기는 항목이 있으면 추가한다.
 - [ ] **Step 3: 전체 확인.** Run: `make lint && make test && make web-lint && make web-test && make loadtest-selftest` — Expected: 모두 통과.
-- [ ] **Step 4: 커밋 (사용자 확인 후)** — `docs: step 1 Part C 마무리`
+- [ ] **Step 4: 커밋 (사용자 확인 후)** — `docs: phase 1 Part C 마무리`
 
 ---
 
@@ -356,11 +356,11 @@ step1/
 - `make measure NAME=… USERS=1500` 한 명령으로 가상 데이터 → 부하 → 정합성 검증 → 서버 지표 → 보고서가 나온다.
 - 부하가 실제 로그인·조회·예약·취소 요청이고, 세 흐름이 함께 돈다.
 - 검증 도구가 응답 기록을 DB와 양방향으로 대조한다.
-- L1, 1,500명의 유효한 측정 3회와 비교 측정, 관찰이 `step1/docs/reports/`에 있다.
+- L1, 1,500명의 유효한 측정 3회와 비교 측정, 관찰이 `phase1/docs/reports/`에 있다.
 
 ## 이 계획에 없는 것
 
 - 현재 시스템을 닮은 기준선 L0과 장애 재현 (Part D)
 - 조회 캐시, 연결 풀 분리, 동시 처리 상한 (Part E), Redis 입장 토큰 (Part F)
 - 2,500명·5,000명·한계 탐색과 구성별 전체 비교표, 운영 시스템 권고 (Part G)
-- 로그인 폭주 측정 (step 2)
+- 로그인 폭주 측정 (phase 2)
