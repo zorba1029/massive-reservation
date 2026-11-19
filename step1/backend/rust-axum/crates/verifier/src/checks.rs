@@ -1,43 +1,76 @@
 //! 불변 조건 검사. 검사마다 집계 SQL 하나를 쓴다. 확정(`CONFIRMED`) 상태인 예약만 센다.
+//!
+//! 모든 검사는 한 연결의 한 시점(일관된 스냅샷)에서 실행한다. 검사 사이에 다른 요청이 커밋돼도
+//! 검사끼리 서로 다른 상태를 보고 거짓 위반을 내지 않게 하기 위함이다.
 
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Deserialize;
-use sqlx::{MySql, MySqlPool, QueryBuilder};
+use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder};
 
-use crate::report::{Report, VerifyError, Violation};
+use crate::events::{ClientView, PairState, fold, read_events};
+use crate::report::{ClientSummary, Report, VerifyError, Violation};
 
-/// 성공 응답을 임시 테이블에 넣을 때 한 번에 넣는 행 수.
+/// 응답 기록을 임시 테이블에 넣을 때 한 번에 넣는 행 수.
 const CHUNK_ROWS: usize = 1000;
 
-/// 부하 발생기가 `CONFIRMED` 응답마다 남기는 한 줄.
-#[derive(Debug, Deserialize)]
-struct SuccessLine {
-    class_id: u64,
-    user_id: u64,
-}
+/// 임시 테이블의 상태 값.
+const STATE_NOT_CONFIRMED: u8 = 0;
+const STATE_CONFIRMED: u8 = 1;
+const STATE_UNCERTAIN: u8 = 2;
 
-/// 모든 검사를 실행한다. `successes`를 주면 그 파일의 성공 응답이 DB에 확정으로 남아 있는지도 확인한다.
-pub async fn run_checks(pool: &MySqlPool, successes: Option<&Path>) -> Result<Report, VerifyError> {
+/// 모든 검사를 실행한다. `events`를 주면 그 파일의 응답 기록을 DB와 양방향으로 대조한다.
+pub async fn run_checks(pool: &MySqlPool, events: Option<&Path>) -> Result<Report, VerifyError> {
     // 입력이 잘못됐으면 DB를 보기 전에 실패한다.
-    let success_lines = match successes {
-        Some(path) => Some(read_successes(path).await?),
+    let view = match events {
+        Some(path) => Some(fold(&read_events(path)?)),
         None => None,
     };
 
+    // 임시 테이블은 연결 단위이므로 모든 것을 한 연결에서 처리한다.
+    let mut conn = pool.acquire().await?;
+    if let Some(view) = &view {
+        load_client_view(&mut conn, view).await?;
+    }
+    // 트랜잭션 제어문은 준비된 문장으로 보낼 수 없어 그대로 보낸다.
+    sqlx::raw_sql("START TRANSACTION WITH CONSISTENT SNAPSHOT")
+        .execute(&mut *conn)
+        .await?;
+    let checked = check_all(&mut conn, view.is_some()).await;
+    // 읽기만 했으므로 되돌린다. 검사가 실패했어도 연결을 풀에 깨끗하게 돌려준다.
+    sqlx::raw_sql("ROLLBACK").execute(&mut *conn).await?;
+    if view.is_some() {
+        drop_client_tables(&mut conn).await?;
+    }
+    let (violations, confirmed_total, revoked_total) = checked?;
+
+    Ok(Report {
+        checked_at_ms: now_ms(),
+        confirmed_total,
+        revoked_total,
+        client: view.as_ref().map(summarize),
+        violations,
+    })
+}
+
+async fn check_all(
+    conn: &mut MySqlConnection,
+    with_client: bool,
+) -> Result<(Vec<Violation>, u64, u64), sqlx::Error> {
     let mut violations = Vec::new();
-    capacity_exceeded(pool, &mut violations).await?;
-    reserved_counter_mismatch(pool, &mut violations).await?;
-    user_limit_exceeded(pool, &mut violations).await?;
-    time_conflict(pool, &mut violations).await?;
-    quota_counter_mismatch(pool, &mut violations).await?;
-    cross_complex_reservation(pool, &mut violations).await?;
-    broken_reference(pool, &mut violations).await?;
-    user_slots_mismatch(pool, &mut violations).await?;
-    event_log_mismatch(pool, &mut violations).await?;
-    if let Some(lines) = &success_lines {
-        lost_confirmation(pool, lines, &mut violations).await?;
+    capacity_exceeded(conn, &mut violations).await?;
+    reserved_counter_mismatch(conn, &mut violations).await?;
+    user_limit_exceeded(conn, &mut violations).await?;
+    time_conflict(conn, &mut violations).await?;
+    quota_counter_mismatch(conn, &mut violations).await?;
+    cross_complex_reservation(conn, &mut violations).await?;
+    broken_reference(conn, &mut violations).await?;
+    user_slots_mismatch(conn, &mut violations).await?;
+    event_log_mismatch(conn, &mut violations).await?;
+    if with_client {
+        lost_confirmation(conn, &mut violations).await?;
+        unacknowledged_confirmation(conn, &mut violations).await?;
+        missing_event_for_request(conn, &mut violations).await?;
     }
 
     let totals = sqlx::query!(
@@ -46,16 +79,31 @@ pub async fn run_checks(pool: &MySqlPool, successes: Option<&Path>) -> Result<Re
            CAST(COALESCE(SUM(status = 'REVOKED'), 0) AS UNSIGNED) AS `revoked!: u64` \
          FROM reservations"
     )
-    .fetch_one(pool)
+    .fetch_one(&mut *conn)
     .await?;
+    Ok((violations, totals.confirmed, totals.revoked))
+}
 
-    Ok(Report {
-        checked_at_ms: now_ms(),
-        confirmed_total: totals.confirmed,
-        revoked_total: totals.revoked,
-        client_successes: success_lines.map(|lines| lines.len() as u64),
-        violations,
-    })
+fn summarize(view: &ClientView) -> ClientSummary {
+    let mut confirmed_users: Vec<u64> = view
+        .pairs
+        .iter()
+        .filter(|(_, state)| **state == PairState::Confirmed)
+        .map(|((user_id, _), _)| *user_id)
+        .collect();
+    confirmed_users.sort_unstable();
+    confirmed_users.dedup();
+    ClientSummary {
+        requests: view.requests,
+        users: view.users.len() as u64,
+        users_confirmed: confirmed_users.len() as u64,
+        by_code: view.by_code.clone(),
+        uncertain_pairs: view
+            .pairs
+            .values()
+            .filter(|state| **state == PairState::Uncertain)
+            .count() as u64,
+    }
 }
 
 fn now_ms() -> u64 {
@@ -65,27 +113,11 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-async fn read_successes(path: &Path) -> Result<Vec<SuccessLine>, VerifyError> {
-    let text = tokio::fs::read_to_string(path)
-        .await
-        .map_err(|_| VerifyError::SuccessFileMissing(path.to_path_buf()))?;
-    let mut lines = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let parsed: SuccessLine = serde_json::from_str(line)
-            .map_err(|_| VerifyError::SuccessFileMalformed { line: index + 1 })?;
-        lines.push(parsed);
-    }
-    if lines.is_empty() {
-        return Err(VerifyError::SuccessFileEmpty(path.to_path_buf()));
-    }
-    Ok(lines)
-}
-
 /// 반별 확정 수가 정원을 넘는다.
-async fn capacity_exceeded(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(), sqlx::Error> {
+async fn capacity_exceeded(
+    conn: &mut MySqlConnection,
+    out: &mut Vec<Violation>,
+) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT c.complex_id AS `complex_id!: u64`, c.id AS `class_id!: u64`, \
                 c.capacity AS `capacity!: u32`, COUNT(r.id) AS `confirmed!: i64` \
@@ -95,7 +127,7 @@ async fn capacity_exceeded(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result
          HAVING COUNT(r.id) > c.capacity \
          ORDER BY c.id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in rows {
         out.push(Violation {
@@ -112,7 +144,7 @@ async fn capacity_exceeded(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result
 
 /// `classes.reserved`가 실제 확정 수와 다르다.
 async fn reserved_counter_mismatch(
-    pool: &MySqlPool,
+    conn: &mut MySqlConnection,
     out: &mut Vec<Violation>,
 ) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
@@ -124,7 +156,7 @@ async fn reserved_counter_mismatch(
          HAVING COUNT(r.id) <> c.reserved \
          ORDER BY c.id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in rows {
         out.push(Violation {
@@ -141,7 +173,7 @@ async fn reserved_counter_mismatch(
 
 /// 한 사용자의 회차 내 확정 수가 1인당 상한을 넘는다.
 async fn user_limit_exceeded(
-    pool: &MySqlPool,
+    conn: &mut MySqlConnection,
     out: &mut Vec<Violation>,
 ) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
@@ -154,7 +186,7 @@ async fn user_limit_exceeded(
          HAVING COUNT(*) > ro.max_per_user \
          ORDER BY r.round_id, r.user_id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in rows {
         out.push(Violation {
@@ -170,7 +202,10 @@ async fn user_limit_exceeded(
 }
 
 /// 한 사용자의 확정 반 두 개가 같은 시간 칸을 쓴다. `user_slots`를 믿지 않고 `class_slots`로 직접 계산한다.
-async fn time_conflict(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(), sqlx::Error> {
+async fn time_conflict(
+    conn: &mut MySqlConnection,
+    out: &mut Vec<Violation>,
+) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT r1.complex_id AS `complex_id!: u64`, r1.user_id AS `user_id!: u64`, \
                 r1.class_id AS `class_a!: u64`, r2.class_id AS `class_b!: u64`, COUNT(*) AS `shared_slots!: i64` \
@@ -183,7 +218,7 @@ async fn time_conflict(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(),
          GROUP BY r1.complex_id, r1.user_id, r1.class_id, r2.class_id \
          ORDER BY r1.user_id, r1.class_id, r2.class_id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in rows {
         out.push(Violation {
@@ -200,7 +235,7 @@ async fn time_conflict(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(),
 
 /// `user_round_quota.reserved_count`가 실제 확정 수와 다르다(행이 없는 경우 포함).
 async fn quota_counter_mismatch(
-    pool: &MySqlPool,
+    conn: &mut MySqlConnection,
     out: &mut Vec<Violation>,
 ) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
@@ -220,7 +255,7 @@ async fn quota_counter_mismatch(
          GROUP BY r.complex_id, r.round_id, r.user_id \
          ORDER BY 2, 3"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in rows {
         out.push(Violation {
@@ -237,7 +272,7 @@ async fn quota_counter_mismatch(
 
 /// 예약의 단지가 사용자나 반의 단지와 다르다.
 async fn cross_complex_reservation(
-    pool: &MySqlPool,
+    conn: &mut MySqlConnection,
     out: &mut Vec<Violation>,
 ) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
@@ -249,7 +284,7 @@ async fn cross_complex_reservation(
          WHERE r.status = 'CONFIRMED' AND (r.complex_id <> u.complex_id OR r.complex_id <> c.complex_id) \
          ORDER BY r.id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in rows {
         out.push(Violation {
@@ -267,7 +302,10 @@ async fn cross_complex_reservation(
 /// 예약의 참조가 깨졌다: 반이나 사용자가 없거나, 예약의 회차가 반의 회차와 다르다.
 /// 외래 키를 걸지 않은 테이블이므로 여기서 확인한다. 회차가 어긋난 예약은 상한·시간 겹침 검사를
 /// 피해 갈 수 있으므로 상태와 무관하게 모두 본다.
-async fn broken_reference(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(), sqlx::Error> {
+async fn broken_reference(
+    conn: &mut MySqlConnection,
+    out: &mut Vec<Violation>,
+) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT r.complex_id AS `complex_id!: u64`, r.id AS `reservation_id!: u64`, \
                 r.class_id AS `class_id!: u64`, r.user_id AS `user_id!: u64`, r.round_id AS `round_id!: u64`, \
@@ -280,7 +318,7 @@ async fn broken_reference(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<
          WHERE c.id IS NULL OR u.id IS NULL OR r.round_id <> c.round_id \
          ORDER BY r.id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in rows {
         let reason = if row.class_missing != 0 {
@@ -306,7 +344,7 @@ async fn broken_reference(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<
 /// 확정 예약의 칸이 `user_slots`에 없거나, 확정 예약이 없는 칸이 `user_slots`에 남아 있다.
 /// 남은 칸은 그 사용자가 그 시간에 다른 반을 예약하지 못하게 막는다.
 async fn user_slots_mismatch(
-    pool: &MySqlPool,
+    conn: &mut MySqlConnection,
     out: &mut Vec<Violation>,
 ) -> Result<(), sqlx::Error> {
     let missing = sqlx::query!(
@@ -320,7 +358,7 @@ async fn user_slots_mismatch(
          GROUP BY r.complex_id, r.round_id, r.user_id \
          ORDER BY r.round_id, r.user_id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in missing {
         out.push(Violation {
@@ -345,7 +383,7 @@ async fn user_slots_mismatch(
          GROUP BY us.complex_id, us.round_id, us.user_id \
          ORDER BY us.round_id, us.user_id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in stale {
         out.push(Violation {
@@ -365,7 +403,10 @@ async fn user_slots_mismatch(
 /// - 예약 행의 `last_event_id`가 마지막 이벤트를 가리키지 않는다.
 /// - 이벤트 없이 예약 행만 있다.
 /// - 마지막 이벤트가 확정인데 예약 행이 없다.
-async fn event_log_mismatch(pool: &MySqlPool, out: &mut Vec<Violation>) -> Result<(), sqlx::Error> {
+async fn event_log_mismatch(
+    conn: &mut MySqlConnection,
+    out: &mut Vec<Violation>,
+) -> Result<(), sqlx::Error> {
     let rows = sqlx::query!(
         "SELECT r.complex_id AS `complex_id!: u64`, r.id AS `reservation_id!: u64`, \
                 CAST(r.status AS CHAR) AS `status!: String`, \
@@ -379,7 +420,7 @@ async fn event_log_mismatch(pool: &MySqlPool, out: &mut Vec<Violation>) -> Resul
             OR e.event_id <> r.last_event_id \
          ORDER BY r.id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in rows {
         let pointer = if row.wrong_pointer != 0 {
@@ -407,7 +448,7 @@ async fn event_log_mismatch(pool: &MySqlPool, out: &mut Vec<Violation>) -> Resul
                            WHERE r.class_id = e.class_id AND r.user_id = e.user_id) \
          ORDER BY e.id"
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await?;
     for row in orphans {
         out.push(Violation {
@@ -422,53 +463,176 @@ async fn event_log_mismatch(pool: &MySqlPool, out: &mut Vec<Violation>) -> Resul
     Ok(())
 }
 
-/// 부하 발생기가 성공 응답을 받은 예약이 DB에 확정으로 남아 있지 않다.
-/// 성공 응답 파일의 계약: 부하 발생기는 자기가 취소한 예약을 파일에서 뺀다. 그래서 파일에 있는데
-/// DB에서 취소·번복 상태인 예약은 "성공을 응답한 예약이 사라진 것"으로 본다.
-async fn lost_confirmation(
-    pool: &MySqlPool,
-    lines: &[SuccessLine],
-    out: &mut Vec<Violation>,
+/// 응답 기록을 접은 결과를 임시 테이블에 넣는다. 컴파일 시점에 없는 테이블이라 매크로를 쓰지 않는다.
+async fn load_client_view(
+    conn: &mut MySqlConnection,
+    view: &ClientView,
 ) -> Result<(), sqlx::Error> {
-    // 임시 테이블은 연결 단위이므로 한 연결에서 처리한다. 컴파일 시점에 없는 테이블이라 매크로를 쓰지 않는다.
-    let mut conn = pool.acquire().await?;
-    sqlx::query("DROP TEMPORARY TABLE IF EXISTS tmp_client_successes")
-        .execute(&mut *conn)
-        .await?;
+    drop_client_tables(conn).await?;
     sqlx::query(
-        "CREATE TEMPORARY TABLE tmp_client_successes (\
-           class_id BIGINT UNSIGNED NOT NULL, user_id BIGINT UNSIGNED NOT NULL, KEY (class_id, user_id))",
+        "CREATE TEMPORARY TABLE tmp_client_pairs (\
+           user_id BIGINT UNSIGNED NOT NULL, class_id BIGINT UNSIGNED NOT NULL, \
+           state TINYINT UNSIGNED NOT NULL, PRIMARY KEY (user_id, class_id))",
     )
     .execute(&mut *conn)
     .await?;
-    for chunk in lines.chunks(CHUNK_ROWS) {
+    sqlx::query(
+        "CREATE TEMPORARY TABLE tmp_client_users (user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY)",
+    )
+    .execute(&mut *conn)
+    .await?;
+    // 멱등 키는 서버와 같은 정렬(대소문자 구분)로 비교한다.
+    sqlx::query(
+        "CREATE TEMPORARY TABLE tmp_client_keys (\
+           user_id BIGINT UNSIGNED NOT NULL, class_id BIGINT UNSIGNED NOT NULL, \
+           idem_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL, \
+           KEY (user_id, class_id))",
+    )
+    .execute(&mut *conn)
+    .await?;
+
+    let pairs: Vec<(u64, u64, u8)> = view
+        .pairs
+        .iter()
+        .map(|((user_id, class_id), state)| {
+            let state = match state {
+                PairState::NotConfirmed => STATE_NOT_CONFIRMED,
+                PairState::Confirmed => STATE_CONFIRMED,
+                PairState::Uncertain => STATE_UNCERTAIN,
+            };
+            (*user_id, *class_id, state)
+        })
+        .collect();
+    for chunk in pairs.chunks(CHUNK_ROWS) {
         let mut qb =
-            QueryBuilder::<MySql>::new("INSERT INTO tmp_client_successes (class_id, user_id) ");
-        qb.push_values(chunk, |mut b, line| {
-            b.push_bind(line.class_id).push_bind(line.user_id);
+            QueryBuilder::<MySql>::new("INSERT INTO tmp_client_pairs (user_id, class_id, state) ");
+        qb.push_values(chunk, |mut b, (user_id, class_id, state)| {
+            b.push_bind(*user_id).push_bind(*class_id).push_bind(*state);
         });
         qb.build().execute(&mut *conn).await?;
     }
-    let rows: Vec<(u64, u64, u64, String)> = sqlx::query_as(
+    let users: Vec<u64> = view.users.iter().copied().collect();
+    for chunk in users.chunks(CHUNK_ROWS) {
+        let mut qb = QueryBuilder::<MySql>::new("INSERT INTO tmp_client_users (user_id) ");
+        qb.push_values(chunk, |mut b, user_id| {
+            b.push_bind(*user_id);
+        });
+        qb.build().execute(&mut *conn).await?;
+    }
+    for chunk in view.confirmed_keys.chunks(CHUNK_ROWS) {
+        let mut qb = QueryBuilder::<MySql>::new(
+            "INSERT INTO tmp_client_keys (user_id, class_id, idem_key) ",
+        );
+        qb.push_values(chunk, |mut b, (user_id, class_id, key)| {
+            b.push_bind(*user_id)
+                .push_bind(*class_id)
+                .push_bind(key.as_str());
+        });
+        qb.build().execute(&mut *conn).await?;
+    }
+    Ok(())
+}
+
+async fn drop_client_tables(conn: &mut MySqlConnection) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DROP TEMPORARY TABLE IF EXISTS tmp_client_pairs, tmp_client_users, tmp_client_keys",
+    )
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// 클라이언트가 확정으로 알고 있는 예약이 DB에 확정으로 남아 있지 않다(불변 조건 3).
+/// 클라이언트가 스스로 취소한 예약은 접는 단계에서 이미 "확정 아님"이 되므로 여기에 걸리지 않는다.
+async fn lost_confirmation(
+    conn: &mut MySqlConnection,
+    out: &mut Vec<Violation>,
+) -> Result<(), sqlx::Error> {
+    // 임시 테이블과 조인한 문자열 컬럼은 바이너리로 돌아올 수 있어 바이트로 받는다.
+    let rows: Vec<(u64, u64, u64, Vec<u8>)> = sqlx::query_as(
         "SELECT CAST(COALESCE(c.complex_id, 0) AS UNSIGNED), t.class_id, t.user_id, \
                 COALESCE(CAST(r.status AS CHAR), '(no row)') \
-         FROM tmp_client_successes t \
+         FROM tmp_client_pairs t \
          LEFT JOIN classes c ON c.id = t.class_id \
          LEFT JOIN reservations r ON r.class_id = t.class_id AND r.user_id = t.user_id \
-         WHERE r.id IS NULL OR r.status <> 'CONFIRMED' \
+         WHERE t.state = ? AND (r.id IS NULL OR r.status <> 'CONFIRMED') \
          ORDER BY t.class_id, t.user_id",
     )
+    .bind(STATE_CONFIRMED)
     .fetch_all(&mut *conn)
     .await?;
-    sqlx::query("DROP TEMPORARY TABLE IF EXISTS tmp_client_successes")
-        .execute(&mut *conn)
-        .await?;
     for (complex_id, class_id, user_id, status) in rows {
+        let status = String::from_utf8_lossy(&status);
         out.push(Violation {
             check: "lost_confirmation",
             complex_id,
             detail: format!(
                 "class {class_id} user {user_id}: client got CONFIRMED but DB has {status}"
+            ),
+        });
+    }
+    Ok(())
+}
+
+/// DB에는 확정인데 클라이언트는 확정을 받은 적이 없다: 거절만 받았거나, 그 반을 시도한 기록이 없다.
+/// 기록에 등장한 사용자만 본다(부하에 참여하지 않은 사용자의 예약은 대상이 아니다).
+/// 결과를 모르는 요청이 있던 (사용자, 반)은 어느 쪽인지 알 수 없으므로 세지 않는다.
+async fn unacknowledged_confirmation(
+    conn: &mut MySqlConnection,
+    out: &mut Vec<Violation>,
+) -> Result<(), sqlx::Error> {
+    let rows: Vec<(u64, u64, u64, u64)> = sqlx::query_as(
+        "SELECT r.complex_id, r.class_id, r.user_id, CAST(t.user_id IS NOT NULL AS UNSIGNED) \
+         FROM reservations r \
+         JOIN tmp_client_users u ON u.user_id = r.user_id \
+         LEFT JOIN tmp_client_pairs t ON t.user_id = r.user_id AND t.class_id = r.class_id \
+         WHERE r.status = 'CONFIRMED' AND (t.user_id IS NULL OR t.state = ?) \
+         ORDER BY r.class_id, r.user_id",
+    )
+    .bind(STATE_NOT_CONFIRMED)
+    .fetch_all(&mut *conn)
+    .await?;
+    for (complex_id, class_id, user_id, tried) in rows {
+        let reason = if tried != 0 {
+            "client never got CONFIRMED"
+        } else {
+            "client never tried this class"
+        };
+        out.push(Violation {
+            check: "unacknowledged_confirmation",
+            complex_id,
+            detail: format!("class {class_id} user {user_id}: DB has CONFIRMED but {reason}"),
+        });
+    }
+    Ok(())
+}
+
+/// 확정을 응답받은 요청의 멱등 키가 이벤트 기록에 확정 이벤트로 남아 있지 않다.
+/// 예약 행만 맞고 이력이 다른 요청의 것이면 "그 요청"이 처리됐다는 근거가 없다.
+async fn missing_event_for_request(
+    conn: &mut MySqlConnection,
+    out: &mut Vec<Violation>,
+) -> Result<(), sqlx::Error> {
+    // 멱등 키 컬럼은 `ascii_bin` 정렬이라 바이너리로 돌아온다.
+    let rows: Vec<(u64, u64, u64, Vec<u8>)> = sqlx::query_as(
+        "SELECT CAST(COALESCE(c.complex_id, 0) AS UNSIGNED), k.class_id, k.user_id, k.idem_key \
+         FROM tmp_client_keys k \
+         LEFT JOIN classes c ON c.id = k.class_id \
+         WHERE NOT EXISTS ( \
+                 SELECT 1 FROM reservation_events e \
+                 WHERE e.user_id = k.user_id AND e.class_id = k.class_id \
+                   AND e.idem_key = k.idem_key AND e.kind = 'CONFIRMED') \
+         ORDER BY k.class_id, k.user_id, k.idem_key",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    for (complex_id, class_id, user_id, key) in rows {
+        let key = String::from_utf8_lossy(&key);
+        out.push(Violation {
+            check: "missing_event_for_request",
+            complex_id,
+            detail: format!(
+                "class {class_id} user {user_id}: no CONFIRMED event with idempotency key {key}"
             ),
         });
     }

@@ -184,7 +184,49 @@ fn count_of(report: &Report, check: &str) -> usize {
         .count()
 }
 
-fn success_file(lines: &[&str]) -> tempfile::NamedTempFile {
+/// 일관된 확정 예약을 만들고, 그 확정 이벤트에 멱등 키를 적는다.
+async fn confirm_with_key(pool: &MySqlPool, class_id: u64, user_id: u64, key: &str) {
+    confirm(pool, class_id, user_id).await;
+    set_confirm_key(pool, class_id, user_id, key).await;
+}
+
+/// (반, 사용자)의 확정 이벤트에 멱등 키를 적는다.
+async fn set_confirm_key(pool: &MySqlPool, class_id: u64, user_id: u64, key: &str) {
+    sqlx::query(
+        "UPDATE reservation_events SET idem_key = ? \
+         WHERE class_id = ? AND user_id = ? AND kind = 'CONFIRMED'",
+    )
+    .bind(key)
+    .bind(class_id)
+    .bind(user_id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+fn event_line(
+    evt: &str,
+    user: u64,
+    class: u64,
+    key: &str,
+    code: &str,
+    status: u16,
+    seq: u64,
+) -> String {
+    format!(
+        r#"{{"evt":"{evt}","user_id":{user},"class_id":{class},"idem_key":"{key}","code":"{code}","status":{status},"seq":{seq},"t_ms":0,"dur_ms":0}}"#
+    )
+}
+
+fn reserve_line(user: u64, class: u64, key: &str, code: &str, status: u16, seq: u64) -> String {
+    event_line("reserve", user, class, key, code, status, seq)
+}
+
+fn cancel_line(user: u64, class: u64, key: &str, code: &str, status: u16, seq: u64) -> String {
+    event_line("cancel", user, class, key, code, status, seq)
+}
+
+fn events_file(lines: &[String]) -> tempfile::NamedTempFile {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     for line in lines {
         writeln!(file, "{line}").unwrap();
@@ -202,7 +244,7 @@ async fn clean_db_has_no_violations(pool: MySqlPool) {
     assert!(report.violations.is_empty(), "{:?}", report.violations);
     assert_eq!(report.confirmed_total, 2);
     assert_eq!(report.revoked_total, 0);
-    assert_eq!(report.client_successes, None);
+    assert!(report.client.is_none());
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -292,28 +334,14 @@ async fn detects_cross_complex(pool: MySqlPool) {
 #[sqlx::test(migrations = "../../../migrations")]
 async fn detects_lost_confirmation(pool: MySqlPool) {
     fixture(&pool).await;
-    confirm(&pool, Ids::A, Ids::U1).await;
-    confirm(&pool, Ids::A, Ids::U2).await;
-    let file = success_file(&[
-        r#"{"class_id": 1, "user_id": 1}"#,
-        r#"{"class_id": 1, "user_id": 2}"#,
-        r#"{"class_id": 3, "user_id": 3}"#,
+    confirm_with_key(&pool, Ids::A, Ids::U1, "k-a1").await;
+    confirm_with_key(&pool, Ids::A, Ids::U2, "k-a2").await;
+    let file = events_file(&[
+        reserve_line(Ids::U1, Ids::A, "k-a1", "CONFIRMED", 201, 1),
+        reserve_line(Ids::U2, Ids::A, "k-a2", "CONFIRMED", 201, 1),
+        // 성공을 응답받았는데 DB에는 행이 없다.
+        reserve_line(Ids::U3, Ids::C, "k-c3", "CONFIRMED", 201, 1),
     ]);
-    let report = run_checks(&pool, Some(file.path())).await.unwrap();
-    assert_eq!(
-        checks(&report),
-        vec!["lost_confirmation"],
-        "{:?}",
-        report.violations
-    );
-    assert_eq!(report.client_successes, Some(3));
-}
-
-#[sqlx::test(migrations = "../../../migrations")]
-async fn cancelled_reservation_counts_as_lost_confirmation(pool: MySqlPool) {
-    fixture(&pool).await;
-    raw_reservation(&pool, 1, Ids::A, Ids::U1, "CANCELLED").await;
-    let file = success_file(&[r#"{"class_id": 1, "user_id": 1}"#]);
     let report = run_checks(&pool, Some(file.path())).await.unwrap();
     assert_eq!(
         count_of(&report, "lost_confirmation"),
@@ -321,6 +349,144 @@ async fn cancelled_reservation_counts_as_lost_confirmation(pool: MySqlPool) {
         "{:?}",
         report.violations
     );
+    let lost = report
+        .violations
+        .iter()
+        .find(|v| v.check == "lost_confirmation")
+        .unwrap();
+    assert!(lost.detail.contains("class 3 user 3"), "{}", lost.detail);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn cancelled_in_db_but_confirmed_for_client_is_lost(pool: MySqlPool) {
+    fixture(&pool).await;
+    raw_reservation(&pool, 1, Ids::A, Ids::U1, "CANCELLED").await;
+    set_confirm_key(&pool, Ids::A, Ids::U1, "k1").await;
+    let file = events_file(&[reserve_line(Ids::U1, Ids::A, "k1", "CONFIRMED", 201, 1)]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["lost_confirmation"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn cancelled_by_client_is_not_lost(pool: MySqlPool) {
+    fixture(&pool).await;
+    raw_reservation(&pool, 1, Ids::A, Ids::U1, "CANCELLED").await;
+    set_confirm_key(&pool, Ids::A, Ids::U1, "k1").await;
+    let file = events_file(&[
+        reserve_line(Ids::U1, Ids::A, "k1", "CONFIRMED", 201, 1),
+        cancel_line(Ids::U1, Ids::A, "k2", "CANCELLED", 200, 2),
+    ]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert!(report.violations.is_empty(), "{:?}", report.violations);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn detects_unacknowledged_confirmation(pool: MySqlPool) {
+    fixture(&pool).await;
+    confirm(&pool, Ids::A, Ids::U1).await;
+    // 클라이언트는 거절만 받았는데 DB에는 확정이 있다.
+    let file = events_file(&[reserve_line(Ids::U1, Ids::A, "k1", "SOLD_OUT", 409, 1)]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["unacknowledged_confirmation"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn confirmation_for_a_class_the_user_never_tried_is_unacknowledged(pool: MySqlPool) {
+    fixture(&pool).await;
+    confirm(&pool, Ids::C, Ids::U1).await;
+    let file = events_file(&[reserve_line(Ids::U1, Ids::A, "k1", "SOLD_OUT", 409, 1)]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["unacknowledged_confirmation"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn uncertain_pair_is_not_a_violation_either_way(pool: MySqlPool) {
+    fixture(&pool).await;
+    // U1: 응답을 못 받았는데 DB에는 확정. U2: 응답을 못 받았고 DB에도 없다.
+    confirm(&pool, Ids::A, Ids::U1).await;
+    let file = events_file(&[
+        reserve_line(Ids::U1, Ids::A, "k1", "TIMEOUT", 0, 1),
+        reserve_line(Ids::U2, Ids::A, "k2", "TIMEOUT", 0, 1),
+    ]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert!(report.violations.is_empty(), "{:?}", report.violations);
+    assert_eq!(report.client.unwrap().uncertain_pairs, 2);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn detects_missing_event_for_request(pool: MySqlPool) {
+    fixture(&pool).await;
+    // DB의 확정 이벤트는 다른 키로 남아 있다.
+    confirm_with_key(&pool, Ids::A, Ids::U1, "other-key").await;
+    let file = events_file(&[reserve_line(Ids::U1, Ids::A, "k1", "CONFIRMED", 201, 1)]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["missing_event_for_request"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn request_key_match_is_case_sensitive(pool: MySqlPool) {
+    fixture(&pool).await;
+    confirm_with_key(&pool, Ids::A, Ids::U1, "Key-A").await;
+    let file = events_file(&[reserve_line(Ids::U1, Ids::A, "key-a", "CONFIRMED", 201, 1)]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert_eq!(
+        checks(&report),
+        vec!["missing_event_for_request"],
+        "{:?}",
+        report.violations
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn users_without_events_are_not_checked(pool: MySqlPool) {
+    fixture(&pool).await;
+    confirm_with_key(&pool, Ids::A, Ids::U1, "k1").await;
+    // U2는 부하에 참여하지 않았다(기록이 없다). DB의 확정은 문제 삼지 않는다.
+    confirm(&pool, Ids::C, Ids::U2).await;
+    let file = events_file(&[reserve_line(Ids::U1, Ids::A, "k1", "CONFIRMED", 201, 1)]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert!(report.violations.is_empty(), "{:?}", report.violations);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn summary_counts_requests_and_codes(pool: MySqlPool) {
+    fixture(&pool).await;
+    confirm_with_key(&pool, Ids::A, Ids::U1, "k1").await;
+    let file = events_file(&[
+        reserve_line(Ids::U1, Ids::A, "k1", "CONFIRMED", 201, 1),
+        reserve_line(Ids::U2, Ids::A, "k2", "SOLD_OUT", 409, 1),
+        reserve_line(Ids::U2, Ids::C, "k3", "TIMEOUT", 0, 2),
+    ]);
+    let report = run_checks(&pool, Some(file.path())).await.unwrap();
+    assert!(report.violations.is_empty(), "{:?}", report.violations);
+    let client = report.client.unwrap();
+    assert_eq!(client.requests, 3);
+    assert_eq!(client.users, 2);
+    assert_eq!(client.users_confirmed, 1);
+    assert_eq!(client.uncertain_pairs, 1);
+    assert_eq!(client.by_code["CONFIRMED"], 1);
+    assert_eq!(client.by_code["SOLD_OUT"], 1);
+    assert_eq!(client.by_code["TIMEOUT"], 1);
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
@@ -442,28 +608,17 @@ async fn counts_revoked(pool: MySqlPool) {
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn missing_success_file_is_an_input_error(pool: MySqlPool) {
+async fn missing_events_file_is_an_input_error(pool: MySqlPool) {
     fixture(&pool).await;
-    let path = PathBuf::from("/nonexistent/successes.jsonl");
+    let path = PathBuf::from("/nonexistent/events.jsonl");
     let err = run_checks(&pool, Some(&path)).await.unwrap_err();
-    assert!(matches!(err, VerifyError::SuccessFileMissing(p) if p == path));
+    assert!(matches!(err, VerifyError::EventsFileMissing(p) if p == path));
 }
 
 #[sqlx::test(migrations = "../../../migrations")]
-async fn empty_success_file_is_an_input_error(pool: MySqlPool) {
+async fn events_file_without_events_is_an_input_error(pool: MySqlPool) {
     fixture(&pool).await;
-    let file = success_file(&[]);
+    let file = events_file(&[]);
     let err = run_checks(&pool, Some(file.path())).await.unwrap_err();
-    assert!(matches!(err, VerifyError::SuccessFileEmpty(_)), "{err:?}");
-}
-
-#[sqlx::test(migrations = "../../../migrations")]
-async fn malformed_success_line_is_an_input_error(pool: MySqlPool) {
-    fixture(&pool).await;
-    let file = success_file(&[r#"{"class_id": 1, "user_id": 1}"#, "not json"]);
-    let err = run_checks(&pool, Some(file.path())).await.unwrap_err();
-    assert!(
-        matches!(err, VerifyError::SuccessFileMalformed { line: 2 }),
-        "{err:?}"
-    );
+    assert!(matches!(err, VerifyError::EventsFileEmpty(_)), "{err:?}");
 }
