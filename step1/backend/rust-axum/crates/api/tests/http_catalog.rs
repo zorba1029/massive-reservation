@@ -211,3 +211,36 @@ async fn exhausted_pool_on_a_read_path_is_busy_not_500(pool: MySqlPool) {
         );
     }
 }
+
+/// 조회 경로도 연결을 얻으며 기다린 시간을 지표로 남긴다(연결 풀이 조회 때문에 마르는지 보기 위함).
+#[sqlx::test(migrations = "../../../migrations")]
+async fn read_paths_record_pool_wait(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let app = app(pool);
+    let token = token_for(ids::user(2), ids::COMPLEX_1);
+    for _ in 0..3 {
+        let (status, json) = get(&app, "/api/v1/rounds/1/availability", Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "{json}");
+    }
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/metrics")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    let body = String::from_utf8(bytes.to_vec()).unwrap();
+    let count: u64 = body
+        .lines()
+        .find(|line| line.starts_with(r#"db_pool_acquire_duration_seconds_count{pool="default"}"#))
+        .and_then(|line| line.rsplit(' ').next())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
+    assert!(count >= 3, "연결 대기 기록 {count}건\n{body}");
+}

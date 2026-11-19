@@ -14,6 +14,7 @@ use tower_http::cors::{AllowOrigin, CorsLayer};
 
 use crate::AppState;
 use crate::auth;
+use crate::db::DEFAULT_POOL;
 use crate::handlers::{admin, background, catalog, reservations};
 
 /// 부하의 종류를 알리는 요청 헤더. 평소 트래픽과 예약 폭주의 지연을 따로 보기 위해 쓴다.
@@ -22,7 +23,6 @@ const TRAFFIC_HEADER: &str = "x-traffic-kind";
 const TRAFFIC_KINDS: [&str; 3] = ["background", "browse", "reserve"];
 const TRAFFIC_OTHER: &str = "other";
 const ROUTE_UNMATCHED: &str = "unmatched";
-const DEFAULT_POOL: &str = "default";
 
 pub fn build_router(state: AppState) -> Router {
     Router::new()
@@ -79,8 +79,20 @@ fn cors(allowed_origin: &str) -> CorsLayer {
     }
 }
 
-/// 지표의 메서드 라벨. 일치하는 경로가 없는 요청은 `other`로 묶어 라벨 수가 늘어나지 않게 한다.
+/// 지표의 메서드 라벨. 일치하는 경로가 없는 요청과 흔치 않은 메서드는 `other`로 묶어
+/// 라벨 수가 늘어나지 않게 한다(메서드 이름은 요청하는 쪽이 마음대로 정할 수 있다).
 const METHOD_OTHER: &str = "other";
+
+fn method_label(method: &Method) -> &'static str {
+    match *method {
+        Method::GET => "GET",
+        Method::POST => "POST",
+        Method::PUT => "PUT",
+        Method::DELETE => "DELETE",
+        Method::OPTIONS => "OPTIONS",
+        _ => METHOD_OTHER,
+    }
+}
 
 fn traffic_kind(headers: &HeaderMap) -> &'static str {
     headers
@@ -98,15 +110,15 @@ async fn track_request(State(state): State<AppState>, request: Request, next: Ne
         .get::<MatchedPath>()
         .map(|path| path.as_str().to_owned());
     let method = match matched {
-        Some(_) => request.method().as_str().to_owned(),
-        None => METHOD_OTHER.to_owned(),
+        Some(_) => method_label(request.method()),
+        None => METHOD_OTHER,
     };
     let route = matched.unwrap_or_else(|| ROUTE_UNMATCHED.to_owned());
     let traffic = traffic_kind(request.headers());
     let started = Instant::now();
     let response = next.run(request).await;
     state.metrics.observe_http(
-        &method,
+        method,
         &route,
         response.status().as_u16(),
         traffic,

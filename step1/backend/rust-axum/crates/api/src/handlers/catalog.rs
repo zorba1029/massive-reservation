@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::{PathParams, ensure_round_in_complex, internal};
 use crate::AppState;
 use crate::auth::AuthUser;
+use crate::db;
 use crate::error::ApiError;
 
 /// `GET /api/v1/rounds/current` — 내 단지의 가장 최근 회차. 시각은 DB의 시계 기준이다(판정과 같은 시계).
@@ -14,6 +15,7 @@ pub async fn current_round(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let mut conn = db::acquire(&state).await?;
     let round = sqlx::query!(
         "SELECT id AS `round_id!: u64`, target_month AS `target_month!: String`, \
                 max_per_user AS `max_per_user!: u32`, \
@@ -23,7 +25,7 @@ pub async fn current_round(
          FROM rounds WHERE complex_id = ? ORDER BY open_at DESC, id DESC LIMIT 1",
         user.complex_id
     )
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(internal)?
     .ok_or(ApiError::NotFound)?;
@@ -43,7 +45,8 @@ pub async fn classes(
     user: AuthUser,
     PathParams(round_id): PathParams<u64>,
 ) -> Result<Json<Value>, ApiError> {
-    ensure_round_in_complex(&state.pool, round_id, user.complex_id).await?;
+    let mut conn = db::acquire(&state).await?;
+    ensure_round_in_complex(&mut conn, round_id, user.complex_id).await?;
     let rows = sqlx::query!(
         "SELECT c.id AS `class_id!: u64`, co.name AS `course_name!: String`, i.name AS `instructor_name!: String`, \
                 c.days_mask AS `days_mask!: u8`, c.start_block AS `start_block!: u8`, \
@@ -54,7 +57,7 @@ pub async fn classes(
          WHERE c.round_id = ? ORDER BY c.id",
         round_id
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(internal)?;
     let classes: Vec<Value> = rows
@@ -80,14 +83,15 @@ pub async fn availability(
     user: AuthUser,
     PathParams(round_id): PathParams<u64>,
 ) -> Result<Json<Value>, ApiError> {
-    ensure_round_in_complex(&state.pool, round_id, user.complex_id).await?;
+    let mut conn = db::acquire(&state).await?;
+    ensure_round_in_complex(&mut conn, round_id, user.complex_id).await?;
     let rows = sqlx::query!(
         "SELECT id AS `class_id!: u64`, CAST(capacity - reserved AS SIGNED) AS `remaining!: i64`, \
                 CAST(UNIX_TIMESTAMP(NOW(3)) * 1000 AS UNSIGNED) AS `as_of_ms!: u64` \
          FROM classes WHERE round_id = ? ORDER BY id",
         round_id
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(internal)?;
     let as_of_ms = rows.first().map(|row| row.as_of_ms).unwrap_or(0);

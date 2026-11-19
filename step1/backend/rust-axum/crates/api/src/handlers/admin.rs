@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::{PathParams, ensure_round_in_complex, internal};
 use crate::AppState;
 use crate::auth::AdminUser;
+use crate::db;
 use crate::error::ApiError;
 
 /// `GET /api/v1/admin/rounds/{round_id}/status`
@@ -17,14 +18,15 @@ pub async fn status(
     AdminUser(admin): AdminUser,
     PathParams(round_id): PathParams<u64>,
 ) -> Result<Json<Value>, ApiError> {
-    ensure_round_in_complex(&state.pool, round_id, admin.complex_id).await?;
+    let mut conn = db::acquire(&state).await?;
+    ensure_round_in_complex(&mut conn, round_id, admin.complex_id).await?;
     let round = sqlx::query!(
         "SELECT CAST(UNIX_TIMESTAMP(open_at) * 1000 AS UNSIGNED) AS `open_at_ms!: u64`, \
                 CAST(UNIX_TIMESTAMP(close_at) * 1000 AS UNSIGNED) AS `close_at_ms!: u64` \
          FROM rounds WHERE id = ?",
         round_id
     )
-    .fetch_one(&state.pool)
+    .fetch_one(&mut *conn)
     .await
     .map_err(internal)?;
     let rows = sqlx::query!(
@@ -34,7 +36,7 @@ pub async fn status(
          WHERE c.round_id = ? ORDER BY c.id",
         round_id
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(internal)?;
     let classes: Vec<Value> = rows
@@ -85,14 +87,15 @@ pub async fn set_schedule(
             "마감 시각은 오픈 시각보다 뒤여야 합니다.".to_string(),
         ));
     }
-    ensure_round_in_complex(&state.pool, round_id, admin.complex_id).await?;
+    let mut conn = db::acquire(&state).await?;
+    ensure_round_in_complex(&mut conn, round_id, admin.complex_id).await?;
     sqlx::query!(
         "UPDATE rounds SET open_at = FROM_UNIXTIME(? * 0.001), close_at = FROM_UNIXTIME(? * 0.001) WHERE id = ?",
         request.open_at_ms,
         request.close_at_ms,
         round_id
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await
     .map_err(internal)?;
     Ok(Json(json!({

@@ -121,3 +121,22 @@ async fn healthz_degraded_when_db_down(pool: MySqlPool) {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body, r#"{"status":"degraded"}"#);
 }
+
+/// 흔치 않은 메서드는 경로가 일치해도 `other`로 묶는다. 메서드 라벨의 종류가 늘어나지 않게 한다.
+#[sqlx::test(migrations = "../../../migrations")]
+async fn unusual_method_on_a_known_route_uses_other(pool: MySqlPool) {
+    let app = app(pool);
+    let request = Request::builder()
+        .method("PROPFIND")
+        .uri("/healthz")
+        .body(Body::empty())
+        .unwrap();
+    send(&app, request).await;
+    let (_, body) = get(&app, "/metrics").await;
+    assert!(!body.contains("PROPFIND"), "{body}");
+    assert!(
+        body.lines()
+            .any(|line| line.contains(r#"method="other""#) && line.contains(r#"route="/healthz""#)),
+        "{body}"
+    );
+}

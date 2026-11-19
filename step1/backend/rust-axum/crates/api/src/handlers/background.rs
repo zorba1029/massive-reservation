@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::internal;
 use crate::AppState;
 use crate::auth::AuthUser;
+use crate::db;
 use crate::error::ApiError;
 
 /// 한 번에 돌려주는 공지 수.
@@ -20,6 +21,7 @@ pub async fn notices(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let mut conn = db::acquire(&state).await?;
     let rows = sqlx::query!(
         "SELECT id AS `id!: u64`, title AS `title!: String`, \
                 CAST(UNIX_TIMESTAMP(created_at) * 1000 AS UNSIGNED) AS `created_at_ms!: u64` \
@@ -27,7 +29,7 @@ pub async fn notices(
         user.complex_id,
         NOTICES_LIMIT
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(internal)?;
     let notices: Vec<Value> = rows
@@ -39,6 +41,7 @@ pub async fn notices(
 
 /// `GET /api/v1/bg/me` — 내 정보. 일부러 DB에서 읽는다.
 pub async fn me(State(state): State<AppState>, user: AuthUser) -> Result<Json<Value>, ApiError> {
+    let mut conn = db::acquire(&state).await?;
     let row = sqlx::query!(
         "SELECT id AS `id!: u64`, login AS `login!: String`, name AS `name!: String`, \
                 dong AS `dong!: String`, ho AS `ho!: String` \
@@ -46,7 +49,7 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> Result<Json<Va
         user.user_id,
         user.complex_id
     )
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(internal)?
     .ok_or(ApiError::NotFound)?;
@@ -61,12 +64,13 @@ pub async fn me(State(state): State<AppState>, user: AuthUser) -> Result<Json<Va
 
 /// `POST /api/v1/bg/visits` — 방문 기록 한 행을 남긴다(가벼운 쓰기).
 pub async fn visit(State(state): State<AppState>, user: AuthUser) -> Result<Response, ApiError> {
+    let mut conn = db::acquire(&state).await?;
     let done = sqlx::query!(
         "INSERT INTO visits (complex_id, user_id) VALUES (?, ?)",
         user.complex_id,
         user.user_id
     )
-    .execute(&state.pool)
+    .execute(&mut *conn)
     .await
     .map_err(internal)?;
     Ok((

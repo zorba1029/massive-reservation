@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::{IdempotencyKey, PathParams, internal};
 use crate::AppState;
 use crate::auth::AuthUser;
+use crate::db;
 use crate::error::ApiError;
 use crate::judge::{CancelInput, CancelResult, JudgeError, ReserveInput, ReserveResult};
 
@@ -134,6 +135,7 @@ pub async fn my_reservations(
     State(state): State<AppState>,
     user: AuthUser,
 ) -> Result<Json<Value>, ApiError> {
+    let mut conn = db::acquire(&state).await?;
     let rows = sqlx::query!(
         "SELECT r.id AS `reservation_id!: u64`, r.class_id AS `class_id!: u64`, \
                 co.name AS `course_name!: String`, i.name AS `instructor_name!: String`, \
@@ -148,7 +150,7 @@ pub async fn my_reservations(
         user.user_id,
         user.complex_id
     )
-    .fetch_all(&state.pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(internal)?;
     let reservations: Vec<Value> = rows

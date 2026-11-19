@@ -177,15 +177,18 @@ pub async fn login(
         ApiError::BadRequest("login과 password를 JSON으로 보내야 합니다.".to_string())
     })?;
 
+    // 해시를 계산하는 동안 연결을 붙들지 않도록, 조회가 끝나면 바로 돌려준다.
+    let mut conn = crate::db::acquire(&state).await?;
     let user = sqlx::query!(
         "SELECT id AS `id!: u64`, complex_id AS `complex_id!: u64`, password_hash AS `password_hash!: String`, \
                 name AS `name!: String`, is_admin AS `is_admin!: bool` \
          FROM users WHERE login = ?",
         request.login
     )
-    .fetch_optional(&state.pool)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(crate::handlers::internal)?;
+    drop(conn);
 
     // 비밀번호 해시는 CPU를 많이 쓰므로 비동기 실행기 밖에서 계산한다.
     let hash = user

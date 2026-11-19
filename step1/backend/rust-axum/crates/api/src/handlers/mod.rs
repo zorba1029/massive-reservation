@@ -9,7 +9,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{FromRequestParts, Path};
 use axum::http::request::Parts;
 use serde::de::DeserializeOwned;
-use sqlx::MySqlPool;
+use sqlx::MySqlConnection;
 
 use crate::AppState;
 use crate::error::ApiError;
@@ -85,7 +85,7 @@ pub fn internal(err: sqlx::Error) -> ApiError {
 
 /// 회차가 사용자의 단지에 속하는지 확인한다. 없으면 404, 다른 단지면 403.
 pub async fn ensure_round_in_complex(
-    pool: &MySqlPool,
+    conn: &mut MySqlConnection,
     round_id: u64,
     complex_id: u64,
 ) -> Result<(), ApiError> {
@@ -93,7 +93,7 @@ pub async fn ensure_round_in_complex(
         "SELECT complex_id AS `complex_id!: u64` FROM rounds WHERE id = ?",
         round_id
     )
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await
     .map_err(internal)?;
     match owner {

@@ -2,6 +2,7 @@
 
 pub mod auth;
 mod config;
+mod db;
 pub mod error;
 mod handlers;
 pub mod judge;
