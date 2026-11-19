@@ -110,6 +110,8 @@ Part A·B의 작업 단위 계획은 작성 당시의 경로(`backend/step1/…`
 - **Next.js는 예약 경로에 끼지 않는다**: 브라우저가 예약 API를 직접 호출한다.
 - **설정값을 코드에 고정하지 않는다**: 정원, 1인당 상한, 오픈·마감 시각, 동시 처리 상한, 대기 상한, 토큰 맞추기 주기, 속도 제한 값, 부하 모델의 비율.
 - **DB 최종 방어선은 제거하지 않는다** (§6.4): 정원 CHECK, (반, 사용자) 유일, 상한 CHECK, 시간 칸 유일, 멱등 키 유일. `reservations`는 (반, 사용자)당 한 행이고 취소 후 재예약은 같은 행을 갱신한다.
+- **테이블에는 문자 집합과 정렬을 명시한다**: 모든 `CREATE TABLE`에 `DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci`를 적는다. 서버의 기본값에 기대지 않기 위함이다. 정렬 방식을 바꾸려면 먼저 사용자의 확인을 받는다.
+- **멱등 키는 대소문자를 구분한다**: `reservation_events.idem_key` 컬럼만 `ascii_bin` 정렬을 쓴다. `Key-A`와 `key-a`는 서로 다른 키다.
 - **시간 칸은 10분 단위** (§3): 하루 144칸, `slot_id = day * 144 + block`, 월요일 = 0.
 
 ## 실험 규칙
@@ -164,6 +166,7 @@ Part A·B의 작업 단위 계획은 작성 당시의 경로(`backend/step1/…`
 - 호스트 포트는 step 번호에 따라 100씩 띄운다: step1은 화면 3000·API 8080·Grafana 3001·Prometheus 9090·MySQL 3306, step2는 각각 +100. 그래서 두 step을 나란히 띄울 수 있다.
 - 특정 테스트만 돌릴 때: `make shell`로 들어가 `cargo test -p <크레이트> --test <이름>`.
 - 화면에서 직접 써 보려면: `make seed SEED_ARGS=--reset SCENARIO=scenarios/step1_dev.toml`(회차가 열려 있는 작은 단지. 기존 DB 데이터를 지운다) → `make api` → `make web`. 가상 계정은 `c1_u2`(관리자는 `c1_u1`), 비밀번호 `test-password`.
+- `make db`는 `utf8mb4`로 접속한다. MySQL 명령줄 도구를 직접 쓸 때는 `--default-character-set=utf8mb4`를 붙인다(붙이지 않으면 `latin1`로 접속해 한글이 `??`로 보인다. 저장된 값은 정상이다).
 - 접속 주소: 화면 `localhost:3000`, 예약 API `localhost:8080`, Prometheus `localhost:9090`, Grafana `localhost:3001`(대시보드 "Reservation Overview"). 포트가 겹치면 `.env.example`을 `.env`로 복사해 바꾼다.
 - Claude Code의 샌드박스 안에서는 git 쓰기와 Docker 접속이 막힌다. `git commit`과 `make`(docker) 명령은 샌드박스 밖에서 실행해야 한다.
 

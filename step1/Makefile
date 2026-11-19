@@ -74,8 +74,8 @@ reset: ## 컨테이너를 내리고 이 step의 DB 데이터 삭제 (빌드 캐�
 migrate: up ## DB 스키마 적용 (backend/migrations)
 	$(DEV) sqlx migrate run --source ../migrations
 
-db: ## MySQL 클라이언트 접속
-	$(DC) exec mysql mysql -uroot -proot reservation
+db: ## MySQL 클라이언트 접속 (한글이 보이도록 utf8mb4로 접속한다)
+	$(DC) exec mysql mysql -uroot -proot --default-character-set=utf8mb4 reservation
 
 seed: migrate ## 가상 데이터 생성 (다시 만들려면 SEED_ARGS=--reset)
 	$(DEV) cargo run --release -q -p seeder -- --config $(IN_CONTAINER)/$(SCENARIO) $(SEED_ARGS)

@@ -13,7 +13,7 @@ CREATE TABLE notices (
     created_at DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     KEY ix_notices_complex (complex_id, id)
-) ENGINE = InnoDB;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 CREATE TABLE visits (
     id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -22,7 +22,7 @@ CREATE TABLE visits (
     created_at DATETIME(6)     NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
     KEY ix_visits_complex (complex_id)
-) ENGINE = InnoDB;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_0900_ai_ci;
 
 -- 지금까지 애플리케이션에서만 검증하던 범위를 DB에서도 막는다.
 ALTER TABLE classes

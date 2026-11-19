@@ -198,3 +198,86 @@ async fn round_closing_before_open_is_rejected(pool: MySqlPool) {
     .unwrap_err();
     assert_eq!(mysql_errno(err), CHECK_VIOLATED);
 }
+
+/// 테이블의 기본 문자 집합과 정렬. 서버 설정에 기대지 않도록 테이블마다 명시한다.
+const TABLE_COLLATION: &str = "utf8mb4_0900_ai_ci";
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn every_table_declares_utf8mb4_0900_ai_ci(pool: MySqlPool) {
+    let others: Vec<(String, String)> = sqlx::query_as(
+        "SELECT CAST(table_name AS CHAR), CAST(table_collation AS CHAR) FROM information_schema.tables \
+         WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' \
+           AND table_name <> '_sqlx_migrations' AND table_collation <> ? ORDER BY 1",
+    )
+    .bind(TABLE_COLLATION)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(others, Vec::<(String, String)>::new());
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn only_the_idempotency_key_column_uses_a_case_sensitive_collation(pool: MySqlPool) {
+    // 문자 컬럼은 모두 테이블 기본값을 따르고, 멱등 키만 대소문자를 구분하는 정렬을 쓴다.
+    let exceptions: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT CAST(table_name AS CHAR), CAST(column_name AS CHAR), CAST(collation_name AS CHAR) \
+         FROM information_schema.columns \
+         WHERE table_schema = DATABASE() AND table_name <> '_sqlx_migrations' \
+           AND collation_name IS NOT NULL AND collation_name <> ? ORDER BY 1, 2",
+    )
+    .bind(TABLE_COLLATION)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        exceptions,
+        vec![(
+            "reservation_events".to_string(),
+            "idem_key".to_string(),
+            "ascii_bin".to_string()
+        )]
+    );
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn idempotency_keys_differing_only_by_case_are_distinct(pool: MySqlPool) {
+    base(&pool).await;
+    insert_event(&pool, [1; 16], 7, Some("Key-A"))
+        .await
+        .unwrap();
+    insert_event(&pool, [2; 16], 7, Some("key-a"))
+        .await
+        .unwrap();
+    let found: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM reservation_events WHERE idem_key = 'Key-A'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(found, 1);
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn korean_text_is_stored_and_compared_correctly(pool: MySqlPool) {
+    sqlx::query("INSERT INTO complexes (id, name) VALUES (1, '한빛마을 3단지'), (2, '가람마을')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (name, chars, bytes): (String, i64, i64) = sqlx::query_as(
+        "SELECT name, CHAR_LENGTH(name), LENGTH(name) FROM complexes WHERE name = '한빛마을 3단지'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(name, "한빛마을 3단지");
+    assert_eq!(chars, 8);
+    assert_eq!(bytes, 20); // 한글 6자 × 3바이트 + 공백과 숫자 2바이트
+    // 가나다순 정렬.
+    let ordered: Vec<String> = sqlx::query_scalar("SELECT name FROM complexes ORDER BY name")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        ordered,
+        vec!["가람마을".to_string(), "한빛마을 3단지".to_string()]
+    );
+}
