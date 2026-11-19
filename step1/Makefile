@@ -108,10 +108,19 @@ sqlx-prepare: migrate ## sqlx 오프라인 데이터 갱신 (쿼리를 바꾼 �
 
 # ---- 측정 ----
 
-loadtest: ## 부하 테스트 (예: make loadtest USERS=200). 예약 API가 떠 있어야 한다
+# 부하 시나리오에 넘기는 설정. 값이 없으면 시나리오의 기본값을 쓴다.
+LOADTEST_ENV := USERS COMPLEXES USERS_PER_COMPLEX SEED OPEN_IN_SEC BG_RPS BROWSE_INTERVAL_SEC \
+	WISHES ZIPF DOUBLE_CLICK_RATIO SLOW_MS SLOW_RETRY_RATIO CANCEL_AFTER_SEC CANCEL_RATIO REGRAB_SEC \
+	REQUEST_TIMEOUT_MS BROWSE RESERVE BACKGROUND
+# 오픈 폭주 시나리오는 사용자가 받은 응답을 한 줄씩 out/events.jsonl에 남긴다(검증 도구가 읽는다).
+K6_ARGS := $(if $(filter rush.js,$(SCENARIO_JS)),--log-format raw --console-output /loadtest/out/events.jsonl)
+
+loadtest: ## 부하 테스트 (예: make loadtest SCENARIO_JS=rush.js USERS=200). 예약 API가 떠 있어야 한다
 	mkdir -p out
-	$(DC) run --rm $(TTY) -e USERS -e COMPLEXES -e USERS_PER_COMPLEX -e OPEN_IN_SEC -e BG_RPS -e BROWSE_INTERVAL_SEC \
-		k6 run /loadtest/scenarios/$(SCENARIO_JS)
+	@# k6는 기록 파일에 이어 쓴다. 이전 실행의 기록이 섞이지 않게 먼저 지운다.
+	$(if $(K6_ARGS),rm -f out/events.jsonl)
+	$(DC) run --rm $(TTY) $(foreach v,$(LOADTEST_ENV),-e $(v)) \
+		k6 run $(K6_ARGS) /loadtest/scenarios/$(SCENARIO_JS)
 
 loadtest-selftest: ## 부하 발생기의 자체 검사 (난수, 인기 쏠림, 도착 모델. API가 없어도 된다)
 	$(DC) run --rm $(TTY) --no-deps k6 run /loadtest/scenarios/selftest.js
