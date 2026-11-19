@@ -73,6 +73,12 @@ const AFTER_OPEN_SEC = Math.max(
 const TOTAL_SEC = CONFIG.open_in_sec + AFTER_OPEN_SEC;
 const BROWSE_RPS = Math.max(1, Math.ceil(CONFIG.users / CONFIG.browse_interval_sec));
 
+// 일정한 속도로 요청을 내는 흐름이 미리 만들어 두는 가상 사용자 수. 실행 중에 새로 만들면
+// 그동안 보내야 할 요청이 누락된다(1,500명 사전 측정에서 조회 99건이 누락됐다). 1초 치 요청을
+// 동시에 처리할 만큼 미리 만들어 둔다.
+const BG_PREALLOCATED = Math.min(400, Math.max(20, CONFIG.bg_rps));
+const BROWSE_PREALLOCATED = Math.min(1000, Math.max(50, BROWSE_RPS));
+
 const sendLag = new Trend('send_lag_ms');
 const timeToFinal = new Trend('time_to_final_ms');
 const waitToFinal = new Trend('wait_to_final_ms');
@@ -92,7 +98,7 @@ function scenarios() {
       rate: CONFIG.bg_rps,
       timeUnit: '1s',
       duration: `${TOTAL_SEC}s`,
-      preAllocatedVUs: 20,
+      preAllocatedVUs: BG_PREALLOCATED,
       maxVUs: 400,
     };
   }
@@ -103,7 +109,7 @@ function scenarios() {
       rate: BROWSE_RPS,
       timeUnit: '1s',
       duration: `${TOTAL_SEC}s`,
-      preAllocatedVUs: 50,
+      preAllocatedVUs: BROWSE_PREALLOCATED,
       maxVUs: 1000,
     };
   }

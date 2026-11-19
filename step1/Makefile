@@ -33,7 +33,14 @@ export
 CACHE_VOLUMES := $(shell docker volume create massive-reservation_cargo-registry >/dev/null 2>&1; \
 	docker volume create massive-reservation_cargo-target >/dev/null 2>&1; echo ok)
 
+# DATA=volume이면 MySQL 데이터를 Docker 볼륨에 둔다(비교 실험용, docker-compose.volume.yml).
+# 기본은 이 폴더의 data/mysql이다. 값을 바꾸면 MySQL 컨테이너가 다시 만들어진다.
+ifeq ($(DATA),volume)
+DC = docker compose -f docker-compose.yml -f docker-compose.volume.yml
+MYSQL_DATA_KIND ?= Docker 볼륨
+else
 DC = docker compose
+endif
 # 터미널이 아닐 때는 TTY를 할당하지 않는다.
 TTY := $(shell [ -t 0 ] || echo -T)
 # 이 step의 Cargo 워크스페이스에서 명령을 실행한다.

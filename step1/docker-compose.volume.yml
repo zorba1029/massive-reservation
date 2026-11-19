@@ -1,0 +1,11 @@
+# 비교 실험용: MySQL 데이터를 프로젝트 폴더(data/mysql) 대신 Docker 볼륨에 둔다.
+# macOS에서 프로젝트 폴더(바인드 마운트)의 디스크 쓰기가 측정값에 주는 영향을 한 번 재기 위한 것이다.
+# `make <대상> DATA=volume`일 때만 docker-compose.yml 위에 덧씌운다. 평소에는 쓰지 않는다.
+# 볼륨은 비어 있는 채로 시작한다(data/mysql의 내용은 건드리지 않는다).
+services:
+  mysql:
+    volumes:
+      - mysql-bench:/var/lib/mysql
+
+volumes:
+  mysql-bench:
