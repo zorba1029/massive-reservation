@@ -157,6 +157,11 @@ pub fn test_config() -> AppConfig {
         cors_allowed_origin: "http://localhost:3000".to_string(),
         judge_max_retries: 2,
         db_lock_wait_timeout_sec: 5,
+        judge_mode: api::JudgeMode::Atomic,
+        upstream_delay_ms: 0,
+        upstream_in_tx: false,
+        availability_mode: api::AvailabilityMode::Counter,
+        db_acquire_timeout_ms: 3000,
     }
 }
 

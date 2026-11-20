@@ -38,6 +38,12 @@ services:
       <<: *dev-env
       API_ADDR: 0.0.0.0:8080
       DB_MAX_CONNECTIONS: ${DB_MAX_CONNECTIONS:-50}
+      # 실험 구성. 기본값은 권장 구조(L1)다. Makefile의 CONFIG 묶음이나 개별 변수로 바꾼다.
+      JUDGE: ${JUDGE:-atomic}
+      UPSTREAM_DELAY_MS: ${UPSTREAM_DELAY_MS:-0}
+      UPSTREAM_IN_TX: ${UPSTREAM_IN_TX:-off}
+      AVAILABILITY: ${AVAILABILITY:-counter}
+      DB_ACQUIRE_TIMEOUT_MS: ${DB_ACQUIRE_TIMEOUT_MS:-3000}
       # 개발용 서명 키. 운영에서는 비밀 저장소에서 주입한다.
       JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
       CORS_ALLOWED_ORIGIN: ${CORS_ALLOWED_ORIGIN:-http://localhost:${WEB_HOST_PORT}}

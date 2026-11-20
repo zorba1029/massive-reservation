@@ -7,9 +7,6 @@ use api::{AppConfig, AppState, build_router};
 use sqlx::mysql::MySqlPoolOptions;
 use tokio::net::TcpListener;
 
-/// DB 연결을 얻기까지 기다리는 최대 시간.
-const DB_ACQUIRE_TIMEOUT: Duration = Duration::from_secs(3);
-
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
@@ -27,7 +24,7 @@ async fn run() -> Result<(), String> {
     let lock_wait_timeout_sec = config.db_lock_wait_timeout_sec;
     let pool = MySqlPoolOptions::new()
         .max_connections(config.db_max_connections)
-        .acquire_timeout(DB_ACQUIRE_TIMEOUT)
+        .acquire_timeout(Duration::from_millis(config.db_acquire_timeout_ms))
         // 행 잠금을 오래 기다리지 않게 한다. 넘으면 판정이 재시도하거나 BUSY로 끝난다.
         .after_connect(move |conn, _meta| {
             Box::pin(async move {

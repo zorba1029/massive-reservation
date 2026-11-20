@@ -15,7 +15,7 @@ use sqlx::MySqlPool;
 use tokio::sync::Semaphore;
 
 pub use auth::{AuthUser, TokenKeys};
-pub use config::{AppConfig, ConfigError};
+pub use config::{AppConfig, AvailabilityMode, ConfigError, JudgeMode};
 pub use error::ApiError;
 pub use metrics::Metrics;
 pub use routes::build_router;
@@ -42,6 +42,7 @@ fn login_hash_concurrency() -> usize {
 impl AppState {
     pub fn new(pool: MySqlPool, config: &AppConfig) -> Result<Self, prometheus::Error> {
         let metrics = Arc::new(Metrics::new()?);
+        metrics.set_config_info(config);
         let judge =
             judge::Judge::new(pool.clone(), config.judge_max_retries).with_metrics(metrics.clone());
         Ok(Self {

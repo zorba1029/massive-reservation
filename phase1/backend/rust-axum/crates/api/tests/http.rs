@@ -140,3 +140,71 @@ async fn unusual_method_on_a_known_route_uses_other(pool: MySqlPool) {
         "{body}"
     );
 }
+
+/// 서버가 실제로 어떤 설정으로 떠 있는지를 지표로 내보낸다. 보고서가 이 값을 적는다.
+#[sqlx::test(migrations = "../../../migrations")]
+async fn metrics_expose_running_config(pool: MySqlPool) {
+    let app = app(pool);
+    let (_, body) = get(&app, "/metrics").await;
+    let line = body
+        .lines()
+        .find(|line| line.starts_with("app_config_info{"))
+        .unwrap_or_else(|| panic!("app_config_info가 없다\n{body}"));
+    for label in [
+        r#"judge="atomic""#,
+        r#"availability="counter""#,
+        r#"upstream_in_tx="off""#,
+        r#"upstream_delay_ms="0""#,
+    ] {
+        assert!(line.contains(label), "{label}: {line}");
+    }
+    assert!(line.ends_with(" 1"), "{line}");
+}
+
+/// 폭주의 첫 요청부터 세어지도록, 요청이 오기 전에 지표를 0으로 만들어 둔다.
+#[sqlx::test(migrations = "../../../migrations")]
+async fn request_series_exist_before_the_first_request(pool: MySqlPool) {
+    let app = app(pool);
+    let (_, body) = get(&app, "/metrics").await;
+    for line in [
+        r#"http_request_duration_seconds_count{method="POST",route="/api/v1/rounds/{round_id}/classes/{class_id}/reservations",traffic="reserve"} 0"#,
+        r#"reservation_outcomes_total{op="reserve",outcome="CONFIRMED"} 0"#,
+        r#"reservation_outcomes_total{op="cancel",outcome="CANCELLED"} 0"#,
+    ] {
+        assert!(body.lines().any(|l| l == line), "없다: {line}\n{body}");
+    }
+}
+
+fn gauge(body: &str, prefix: &str) -> f64 {
+    body.lines()
+        .find(|line| line.starts_with(prefix))
+        .and_then(|line| line.rsplit(' ').next())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or_else(|| panic!("{prefix}가 없다\n{body}"))
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn metrics_expose_pool_usage(pool: MySqlPool) {
+    let app = app(pool);
+    get(&app, "/healthz").await;
+    let (_, body) = get(&app, "/metrics").await;
+    let idle = gauge(&body, r#"db_pool_connections{pool="default",state="idle"}"#);
+    let in_use = gauge(
+        &body,
+        r#"db_pool_connections{pool="default",state="in_use"}"#,
+    );
+    // 방금 쓴 연결이 풀에 있다(돌려받는 중이면 사용 중으로 보일 수 있다).
+    assert!(idle + in_use >= 1.0, "idle {idle}, in_use {in_use}");
+}
+
+/// 처리 중인 요청 수는 요청이 끝나면(실패로 끝나도) 내려간다.
+#[sqlx::test(migrations = "../../../migrations")]
+async fn in_flight_gauge_returns_to_zero(pool: MySqlPool) {
+    let app = app(pool);
+    get(&app, "/healthz").await;
+    get(&app, "/api/v1/time").await;
+    get(&app, "/api/v1/me/reservations").await; // 로그인하지 않아 401로 끝난다
+    let (_, body) = get(&app, "/metrics").await;
+    // 지금 처리 중인 것은 이 /metrics 요청 하나다.
+    assert_eq!(gauge(&body, "http_in_flight_requests "), 1.0);
+}
