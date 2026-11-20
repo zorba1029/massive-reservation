@@ -74,6 +74,7 @@ jq -n \
   # 예약 흐름을 끈 실행에서는 예약 관련 수치가 0이 아니라 "없음"이어야 한다.
   def ro(f): if $reserve_on then f else null end;
   (m("login_failed"; "count") // 0) as $login_failed |
+  (m("script_errors"; "count") // 0) as $script_errors |
   m("send_lag_ms"; "p(99)") as $lag |
   (m("dropped_iterations"; "count") // 0) as $dropped |
   ([
@@ -85,6 +86,7 @@ jq -n \
     (if $reserve_on and $lag != null and $lag >= 200 then "부하 발생기가 밀림(전송 지연 p99 \($lag | round)ms)" else empty end),
     (if $dropped > 0 then "요청 누락 \($dropped)건" else empty end),
     (if $login_failed > 0 then "로그인 미완료(\($login_failed)명)" else empty end),
+    (if $script_errors > 0 then "시나리오 예외 \($script_errors)건" else empty end),
     (if $reserve_on and $v != null and $cfg != null and (($v.client.users // 0) != $cfg.users)
        then "참여자 수 불일치(기록 \($v.client.users // 0)명, 설정 \($cfg.users)명)" else empty end)
   ]) as $reasons |
@@ -118,7 +120,8 @@ jq -n \
     # 폭주하는 단지(hot)와 그렇지 않은 단지(calm)의 평소 트래픽. 단지가 여럿이고 일부만 폭주할 때 의미가 있다.
     background_by_hot: {
       hot: {pre_p99: m("http_req_duration{traffic:background,period:pre,hot:yes}"; "p(99)"), rush_p99: m("http_req_duration{traffic:background,period:rush,hot:yes}"; "p(99)"), rush_fail_rate: m("http_req_failed{traffic:background,period:rush,hot:yes}"; "rate")},
-      calm: {pre_p99: m("http_req_duration{traffic:background,period:pre,hot:no}"; "p(99)"), rush_p99: m("http_req_duration{traffic:background,period:rush,hot:no}"; "p(99)"), rush_fail_rate: m("http_req_failed{traffic:background,period:rush,hot:no}"; "rate")}
+      # 모든 단지가 폭주하면 폭주하지 않는 단지가 없다. 0이 아니라 "없음"으로 남긴다.
+      calm: (if (($cfg.complexes // 1) <= ($cfg.rush_complexes // ($cfg.complexes // 1))) then null else {pre_p99: m("http_req_duration{traffic:background,period:pre,hot:no}"; "p(99)"), rush_p99: m("http_req_duration{traffic:background,period:rush,hot:no}"; "p(99)"), rush_fail_rate: m("http_req_failed{traffic:background,period:rush,hot:no}"; "rate")} end)
     },
     loadgen: {send_lag_p99_ms: ro($lag), dropped: $dropped, login_failed: $login_failed,
               login_p50_ms: m("login_ms"; "med"), login_p99_ms: m("login_ms"; "p(99)"),

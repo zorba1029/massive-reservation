@@ -68,6 +68,7 @@ export function api(baseUrl, timeoutMs, quickTimeoutMs) {
   const quickTimeout = `${quickTimeoutMs || timeoutMs}ms`;
 
   // extra.tags: 요청에 붙일 태그(구간 period, 폭주하는 단지인지 hot 등).
+  // extra.keepBody: 조회지만 본문을 읽어야 할 때(빈자리를 찾는 사용자).
   function opts(kind, token, extra) {
     const headers = { 'X-Traffic-Kind': kind };
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -75,7 +76,11 @@ export function api(baseUrl, timeoutMs, quickTimeoutMs) {
     if (extra && extra.idemKey) headers['Idempotency-Key'] = extra.idemKey;
     if (extra && extra.json) Object.assign(headers, JSON_HEADER);
     const quick = kind === 'background' || kind === 'browse';
-    return { headers, tags, timeout: quick ? quickTimeout : timeout };
+    if (!quick) return { headers, tags, timeout };
+    if (extra && extra.keepBody) return { headers, tags, timeout: quickTimeout };
+    // 조회와 평소 트래픽은 본문을 읽지 않는다. 본문을 버려 부하 발생기의 메모리와 CPU를 아낀다
+    // (응답 시간과 상태 코드는 그대로 잰다).
+    return { headers, tags, timeout: quickTimeout, responseType: 'none' };
   }
 
   return {
@@ -109,8 +114,8 @@ export function api(baseUrl, timeoutMs, quickTimeoutMs) {
     classes(token, roundId, kind, tags) {
       return http.get(`${baseUrl}/api/v1/rounds/${roundId}/classes`, opts(kind, token, { tags }));
     },
-    availability(token, roundId, kind, tags) {
-      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/availability`, opts(kind, token, { tags }));
+    availability(token, roundId, kind, tags, keepBody) {
+      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/availability`, opts(kind, token, { tags, keepBody }));
     },
     reserveUrl(roundId, classId) {
       return `${baseUrl}/api/v1/rounds/${roundId}/classes/${classId}/reservations`;

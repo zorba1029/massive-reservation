@@ -29,6 +29,7 @@ function on(name) {
 const BASE_URL = __ENV.BASE_URL || 'http://api:8080';
 const PASSWORD = __ENV.PASSWORD || 'test-password';
 const COMPLEXES = num('COMPLEXES', 1);
+const QUICK_TIMEOUT_MS = num('QUICK_TIMEOUT_MS', 3000);
 const CONFIG = {
   users: num('USERS', 1500), // 동시 접속자 (모든 단지의 합계)
   complexes: COMPLEXES,
@@ -48,7 +49,9 @@ const CONFIG = {
   cancel_ratio: num('CANCEL_RATIO', 0.05), // 확정자 중 취소하는 비율
   regrab_sec: num('REGRAB_SEC', 15), // 취소 뒤 빈자리를 노리는 시간
   request_timeout_ms: num('REQUEST_TIMEOUT_MS', 10000), // 예약·취소·로그인의 시간 제한
-  quick_timeout_ms: num('QUICK_TIMEOUT_MS', 3000), // 조회와 평소 트래픽의 시간 제한
+  quick_timeout_ms: QUICK_TIMEOUT_MS, // 조회와 평소 트래픽의 시간 제한
+  // 조회와 평소 트래픽의 가상 사용자를 이 응답 시간만큼 미리 만든다. 기본은 시간 제한만큼(전부 미리 만든다).
+  steady_prealloc_ms: num('STEADY_PREALLOC_MS', QUICK_TIMEOUT_MS),
   browse: on('BROWSE'),
   reserve: on('RESERVE'),
   background: on('BACKGROUND'),
@@ -93,24 +96,30 @@ const waitToConfirm = new Trend('wait_to_confirm_ms');
 const waitToGiveUp = new Trend('wait_to_give_up_ms');
 const loginMs = new Trend('login_ms');
 const loginFailed = new Counter('login_failed');
+// 시나리오 코드의 예외. 예외로 끝난 사용자는 흐름을 다 돌지 못했으므로 그 실행은 무효다.
+const scriptErrors = new Counter('script_errors');
 const userConfirmed = new Rate('user_confirmed');
 const reserveCode = new Counter('reserve_code');
 const cancelCode = new Counter('cancel_code');
 
 const client = api(BASE_URL, CONFIG.request_timeout_ms, CONFIG.quick_timeout_ms);
 
-// 일정한 속도로 요청을 내는 흐름. 가상 사용자를 실행 중에 새로 만들면 그동안 보내야 할 요청이
-// 누락되므로, 요청이 시간 제한까지 걸려도 모자라지 않는 수를 처음부터 만들어 둔다.
+// 일정한 속도로 요청을 내는 흐름.
+// 최대 가상 사용자 수는 모든 요청이 시간 제한까지 걸려도 모자라지 않을 수다. 기본은 이 수를 전부 미리 만든다.
+// 실행 중에 가상 사용자를 새로 만들면 그 작업이 CPU를 먹어, 서버가 느려질수록 부하 발생기도 밀린다
+// (9,000명에서 확인: phase1/notes/plans/part-d-baseline-l0.md Task 2 Step 5). 대신 가상 사용자 하나가
+// 메모리를 약 0.5MB 쓰므로 9,000명 규모는 Docker 메모리 24GB가 필요하다. 메모리가 모자란 장비에서는
+// STEADY_PREALLOC_MS를 줄여 일부만 미리 만들 수 있다. 어느 쪽이든 누락이 생기면 그 실행은 무효다.
 function steady(execName, rate) {
-  const vus = vusFor(rate, CONFIG.quick_timeout_ms);
+  const maxVUs = vusFor(rate, CONFIG.quick_timeout_ms);
   return {
     executor: 'constant-arrival-rate',
     exec: execName,
     rate,
     timeUnit: '1s',
     duration: `${TOTAL_SEC}s`,
-    preAllocatedVUs: vus,
-    maxVUs: vus,
+    preAllocatedVUs: Math.min(maxVUs, vusFor(rate, CONFIG.steady_prealloc_ms)),
+    maxVUs,
   };
 }
 
@@ -137,6 +146,7 @@ function thresholds() {
     send_lag_ms: ['p(99)<200'],
     dropped_iterations: ['count==0'],
     login_failed: ['count==0'],
+    script_errors: ['count==0'],
   };
   for (const traffic of ['background', 'browse', 'reserve', 'login', 'setup']) {
     result[`http_req_duration{traffic:${traffic}}`] = ['max>=0'];
@@ -292,8 +302,22 @@ function tagsFor(data, complexId) {
   return { period: periodOf(data), hot: complexId <= CONFIG.rush_complexes ? 'yes' : 'no' };
 }
 
+// 흐름을 실행하고, 예외가 나면 세고 다시 던진다(k6가 로그에 남긴다).
+function guarded(flow, data) {
+  try {
+    flow(data);
+  } catch (e) {
+    scriptErrors.add(1);
+    throw e;
+  }
+}
+
 // 평소 트래픽: 예약과 무관한 요청. 폭주가 이 요청들에 번지는지를 본다.
 export function background(data) {
+  guarded(backgroundFlow, data);
+}
+
+function backgroundFlow(data) {
   const i = exec.scenario.iterationInTest;
   const user = data.bg[i % data.bg.length];
   const tags = tagsFor(data, user.c);
@@ -310,6 +334,10 @@ export function background(data) {
 // 조회: 접속자들이 잔여석을 주기적으로 새로 고친다. 조회용 계정의 토큰을 돌려 쓴다
 // (서버가 하는 일은 누가 조회하든 같다 [가정]).
 export function browse(data) {
+  guarded(browseFlow, data);
+}
+
+function browseFlow(data) {
   const i = exec.scenario.iterationInTest;
   const user = data.browse[i % data.browse.length];
   const roundId = data.complexes[user.c].roundId;
@@ -444,6 +472,10 @@ function cancel(session) {
 
 // 예약: 사용자마다 정해진 시각에 첫 요청을 보낸다. 서버가 느려져도 첫 요청의 시각은 바뀌지 않는다.
 export function reserve(data) {
+  guarded(reserveFlow, data);
+}
+
+function reserveFlow(data) {
   // VU 번호(__VU)는 모든 흐름이 함께 쓰므로 계정 번호로 쓸 수 없다. 이 흐름 안의 순번을 쓴다.
   const index = exec.scenario.iterationInTest; // 0 .. USERS-1
   const user = loginSelf(data, index);
@@ -486,7 +518,8 @@ export function reserve(data) {
   const endMs = cancelAtMs + CONFIG.regrab_sec * 1000;
   let tried = false;
   while (!tried && serverNow(data) < endMs) {
-    const res = client.availability(user.token, session.roundId, 'browse', { period: 'post', hot: 'yes' });
+    // 잔여석을 읽어야 하므로 본문을 받는다.
+    const res = client.availability(user.token, session.roundId, 'browse', tagsFor(data, user.c), true);
     if (res.status === 200) {
       const remaining = {};
       for (const c of res.json('classes')) remaining[c.class_id] = c.remaining;
