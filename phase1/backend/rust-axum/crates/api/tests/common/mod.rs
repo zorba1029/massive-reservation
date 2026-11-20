@@ -250,6 +250,11 @@ pub async fn wide_pool(pool: &MySqlPool, max: u32) -> MySqlPool {
         .unwrap()
 }
 
+/// 주어진 판정 방식의 판정기. 재시도는 2번이다.
+pub fn judge(pool: &MySqlPool, mode: api::JudgeMode) -> api::judge::Judge {
+    api::judge::Judge::new(pool.clone(), 2).with_mode(mode)
+}
+
 /// 한 값을 읽는다.
 pub async fn scalar_i64(pool: &MySqlPool, sql: &str) -> i64 {
     // 부호 없는 정수 컬럼도 같은 방식으로 읽을 수 있게 부호 있는 정수로 바꿔 읽는다.

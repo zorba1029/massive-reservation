@@ -1,0 +1,12 @@
+{
+  "db_name": "MySQL",
+  "query": "UPDATE classes SET reserved = reserved + 1 WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "f87d5fda55371a2195a835b0e592270047fd6d295098e502ab5271063e134b09"
+}

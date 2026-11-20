@@ -1,6 +1,6 @@
 {
   "db_name": "MySQL",
-  "query": "SELECT c.complex_id AS `complex_id!: u64`, c.round_id AS `round_id!: u64`, ro.max_per_user AS `max_per_user!: u32`, CAST(NOW(6) < ro.open_at AS SIGNED) AS `not_open!: i64`, CAST(NOW(6) >= ro.close_at AS SIGNED) AS `closed!: i64` FROM classes c JOIN rounds ro ON ro.id = c.round_id WHERE c.id = ?",
+  "query": "SELECT c.complex_id AS `complex_id!: u64`, c.round_id AS `round_id!: u64`, ro.max_per_user AS `max_per_user!: u32`, c.capacity AS `capacity!: u32`, CAST(NOW(6) < ro.open_at AS SIGNED) AS `not_open!: i64`, CAST(NOW(6) >= ro.close_at AS SIGNED) AS `closed!: i64` FROM classes c JOIN rounds ro ON ro.id = c.round_id WHERE c.id = ?",
   "describe": {
     "columns": [
       {
@@ -32,6 +32,15 @@
       },
       {
         "ordinal": 3,
+        "name": "capacity!: u32",
+        "type_info": {
+          "type": "Long",
+          "flags": "NOT_NULL | UNSIGNED | NO_DEFAULT_VALUE",
+          "max_size": 10
+        }
+      },
+      {
+        "ordinal": 4,
         "name": "not_open!: i64",
         "type_info": {
           "type": "LongLong",
@@ -40,7 +49,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "closed!: i64",
         "type_info": {
           "type": "LongLong",
@@ -57,8 +66,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "b51a4b9ee40ba6a07f7081d3ad0a76e1a3df830f941102104207d7aeb3af7dcb"
+  "hash": "865a1eaa800f630b0218781c1f719f2d2e18b732922e57a4947d09445ed3b242"
 }

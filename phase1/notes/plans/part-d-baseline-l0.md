@@ -217,7 +217,7 @@ phase1/notes/design-guide.md   # DB만 쓰는 구조의 설계서 (Part D에서 
   - 두 방식 모두 트랜잭션이 끝날 때 `observe_judge_tx`를 부른다.
   - 테스트 도우미 `common::judge(pool, mode: JudgeMode) -> Judge`.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
   - `tests/judge_legacy.rs` — `judge_reserve.rs`의 결과 종류 테스트를 `Legacy`로 다시 돈다. 테스트 이름과 단언:
     - `confirms_and_updates_all_counters`: 확정 뒤 `classes.reserved = 1`, `user_round_quota.reserved_count = 1`, `user_slots`가 그 반의 칸 수만큼, 이벤트 1건, 검증 도구 위반 0건.
     - `sold_out_when_full`, `duplicate_for_the_same_class`, `limit_exceeded_at_the_fourth_class`, `time_conflict_for_overlapping_classes`, `not_open_before_open_time`, `closed_after_close_time` — 각각 해당 거절이고 DB에 남는 것이 없다.
@@ -230,10 +230,10 @@ phase1/notes/design-guide.md   # DB만 쓰는 구조의 설계서 (Part D에서 
     - 한 사용자가 서로 다른 반 다섯 개에 동시에(상한 3): 확정 3건 이하.
     - 같은 키의 동시 요청 10개: 확정 1건이고 모든 응답이 `CONFIRMED` 또는 `BUSY`다.
   - `Legacy`에서는 교착이 흔하므로, "확정 + 매진 + `BUSY` = 요청 수"와 "확정 수 ≤ 정원"을 단언하고 `BUSY`의 수 자체는 단언하지 않는다.
-- [ ] **Step 2: 실패 확인.** Run: `cargo test -p api --test judge_legacy --test judge_concurrency` — Expected: 컴파일 실패.
-- [ ] **Step 3: 구현.** 3번의 `FOR UPDATE`는 일부러 넓게 잠근다(그 반의 확정 행 전체와 사이 구간). `atomic`의 잠금 순서 규칙은 `legacy`에 적용하지 않는다. 두 방식을 한 서버에서 섞어 쓰지 않으므로 서로 교착할 일은 없다.
-- [ ] **Step 4: 통과 확인.** Run: `make sqlx-prepare && make lint && make test` — Expected: 전체 통과.
-- [ ] **Step 5: 동시 실행 테스트 20회 반복.** Run: `make shell`에서 `for i in $(seq 20); do cargo test -p api --test judge_concurrency -- --test-threads=1 || break; done` — Expected: 20회 모두 통과. 한 번이라도 실패하면 그 실패가 정원 초과인지(구현 오류) 재시도 소진인지(단언이 너무 빡빡함)를 가려서 고친다.
+- [x] **Step 2: 실패 확인.** Run: `cargo test -p api --test judge_legacy --test judge_concurrency` — Expected: 컴파일 실패.
+- [x] **Step 3: 구현.** 3번의 `FOR UPDATE`는 일부러 넓게 잠근다(그 반의 확정 행 전체와 사이 구간). `atomic`의 잠금 순서 규칙은 `legacy`에 적용하지 않는다. 두 방식을 한 서버에서 섞어 쓰지 않으므로 서로 교착할 일은 없다.
+- [x] **Step 4: 통과 확인.** Run: `make sqlx-prepare && make lint && make test` — Expected: 전체 통과.
+- [x] **Step 5: 동시 실행 테스트 20회 반복.** Run: `make shell`에서 `for i in $(seq 20); do cargo test -p api --test judge_concurrency -- --test-threads=1 || break; done` — Expected: 20회 모두 통과. 한 번이라도 실패하면 그 실패가 정원 초과인지(구현 오류) 재시도 소진인지(단언이 너무 빡빡함)를 가려서 고친다.
 - [ ] **Step 6: 커밋 (사용자 확인 후)** — `feat(judge): 세고 나서 넣는 판정(legacy)을 설정으로 추가`
 
 ### Task 4: 단지서버를 흉내 낸 지연과 반마다 세는 잔여석 조회

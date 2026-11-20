@@ -1,0 +1,24 @@
+{
+  "db_name": "MySQL",
+  "query": "SELECT COUNT(*) AS `n!: i64` FROM reservations r JOIN class_slots mine ON mine.class_id = r.class_id JOIN class_slots target ON target.slot_id = mine.slot_id AND target.class_id = ? WHERE r.round_id = ? AND r.user_id = ? AND r.status = 'CONFIRMED'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "n!: i64",
+        "type_info": {
+          "type": "LongLong",
+          "flags": "NOT_NULL | BINARY",
+          "max_size": 21
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "656300d5f83d13ed1264f7b81d84565e07516a41103b6aa25d8dbefd22ed2990"
+}

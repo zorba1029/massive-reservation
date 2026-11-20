@@ -1,9 +1,15 @@
 //! 판정의 동시 실행 테스트. 여러 요청이 같은 순간에 들어와도 불변 조건이 지켜지는지 본다.
 //! 각 테스트는 끝에 정합성 검증 도구로 DB 전체를 확인한다.
+//!
+//! 모든 테스트를 두 판정 방식(`atomic`, `legacy`)으로 돈다. 본문은 방식을 인자로 받고,
+//! 파일 끝의 `for_both_modes!`가 `atomic::이름`, `legacy::이름` 테스트를 만든다.
+//! `legacy`는 잠금 읽기가 넓어 교착이 흔하다. 그래서 `legacy`에서는 정원·중복·상한을 단언하고,
+//! `BUSY`의 수 자체는 단언하지 않는다.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
+use api::JudgeMode;
 use api::judge::{CancelInput, CancelResult, Judge, JudgeError, ReserveInput, ReserveResult};
 use common::{ids, scalar_i64, seed_small, violations, wide_pool};
 use domain::Outcome;
@@ -26,11 +32,19 @@ fn reserve_input(user_id: u64, class_id: u64, key: String) -> ReserveInput {
     }
 }
 
+fn judge(pool: &MySqlPool, mode: JudgeMode) -> Judge {
+    Judge::new(pool.clone(), MAX_RETRIES).with_mode(mode)
+}
+
 /// 요청들을 한꺼번에 보내고 결과를 모은다.
-async fn reserve_all(pool: &MySqlPool, requests: Vec<ReserveInput>) -> Vec<ReserveOutcome> {
+async fn reserve_all(
+    pool: &MySqlPool,
+    mode: JudgeMode,
+    requests: Vec<ReserveInput>,
+) -> Vec<ReserveOutcome> {
     let mut set = JoinSet::new();
     for input in requests {
-        let judge = Judge::new(pool.clone(), MAX_RETRIES);
+        let judge = judge(pool, mode);
         set.spawn(async move { judge.reserve(&input).await });
     }
     let mut results = Vec::new();
@@ -38,6 +52,10 @@ async fn reserve_all(pool: &MySqlPool, requests: Vec<ReserveInput>) -> Vec<Reser
         results.push(joined.unwrap());
     }
     results
+}
+
+fn any_busy(results: &[ReserveOutcome]) -> bool {
+    results.iter().any(|r| matches!(r, Err(JudgeError::Busy)))
 }
 
 fn confirmed(results: &[ReserveOutcome]) -> Vec<u64> {
@@ -79,14 +97,13 @@ async fn confirmed_rows(pool: &MySqlPool, class_id: u64) -> i64 {
     .await
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn last_seat_goes_to_exactly_one_of_many(pool: MySqlPool) {
+async fn last_seat_goes_to_exactly_one_of_many(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
     let requests = (2..=26)
         .map(|n| reserve_input(ids::user(n), ids::F, format!("k{n}")))
         .collect();
-    let results = reserve_all(&pool, requests).await;
+    let results = reserve_all(&pool, mode, requests).await;
 
     assert_eq!(confirmed(&results).len(), 1, "{results:?}");
     assert_others_are(&results, &[Outcome::SoldOut]);
@@ -95,29 +112,37 @@ async fn last_seat_goes_to_exactly_one_of_many(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn same_user_concurrent_requests_confirm_once(pool: MySqlPool) {
+async fn same_user_concurrent_requests_confirm_once(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
     let requests = (0..10)
         .map(|i| reserve_input(ids::user(2), ids::A, format!("k{i}")))
         .collect();
-    let results = reserve_all(&pool, requests).await;
+    let results = reserve_all(&pool, mode, requests).await;
 
-    assert_eq!(confirmed(&results).len(), 1, "{results:?}");
     assert_others_are(&results, &[Outcome::Duplicate]);
-    assert_eq!(reserved(&pool, ids::A).await, 1);
+    let confirmed_count = confirmed(&results).len() as i64;
+    match mode {
+        JudgeMode::Atomic => assert_eq!(confirmed_count, 1, "{results:?}"),
+        // legacy: 모두 교착으로 재시도를 다 쓰면 확정이 없을 수 있다. 두 번 확정되는 일은 없다.
+        JudgeMode::Legacy => {
+            assert!(confirmed_count <= 1, "{results:?}");
+            if !any_busy(&results) {
+                assert_eq!(confirmed_count, 1, "{results:?}");
+            }
+        }
+    }
+    assert_eq!(reserved(&pool, ids::A).await, confirmed_count);
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn same_key_concurrent_requests_share_one_reservation(pool: MySqlPool) {
+async fn same_key_concurrent_requests_share_one_reservation(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
     let requests = (0..10)
         .map(|_| reserve_input(ids::user(2), ids::A, "same-key".to_string()))
         .collect();
-    let results = reserve_all(&pool, requests).await;
+    let results = reserve_all(&pool, mode, requests).await;
 
     let ids_confirmed = confirmed(&results);
     assert!(!ids_confirmed.is_empty(), "{results:?}");
@@ -139,15 +164,14 @@ async fn same_key_concurrent_requests_share_one_reservation(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn same_key_on_the_last_seat_is_never_told_sold_out(pool: MySqlPool) {
+async fn same_key_on_the_last_seat_is_never_told_sold_out(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
     // 정원 1짜리 반에서 같은 요청을 연타한 경우. 첫 요청이 자리를 잡으면 나머지도 같은 확정을 돌려받아야 한다.
     let requests = (0..10)
         .map(|_| reserve_input(ids::user(2), ids::F, "double-click".to_string()))
         .collect();
-    let results = reserve_all(&pool, requests).await;
+    let results = reserve_all(&pool, mode, requests).await;
 
     let ids_confirmed = confirmed(&results);
     assert!(!ids_confirmed.is_empty(), "{results:?}");
@@ -160,8 +184,7 @@ async fn same_key_on_the_last_seat_is_never_told_sold_out(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn limit_holds_under_concurrency(pool: MySqlPool) {
+async fn limit_holds_under_concurrency(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
     // 서로 겹치지 않는 반 네 개. 상한은 3이다.
@@ -170,7 +193,7 @@ async fn limit_holds_under_concurrency(pool: MySqlPool) {
         .iter()
         .map(|class| reserve_input(ids::user(2), *class, format!("k{class}")))
         .collect();
-    let results = reserve_all(&pool, requests).await;
+    let results = reserve_all(&pool, mode, requests).await;
 
     assert_others_are(&results, &[Outcome::LimitExceeded]);
     let confirmed_count = confirmed(&results).len() as i64;
@@ -184,14 +207,13 @@ async fn limit_holds_under_concurrency(pool: MySqlPool) {
         confirmed_count
     );
     // Busy가 없었다면 정확히 3개가 확정된다.
-    if !results.iter().any(|r| matches!(r, Err(JudgeError::Busy))) {
+    if !any_busy(&results) {
         assert_eq!(confirmed_count, 3, "{results:?}");
     }
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn time_conflict_holds_under_concurrency(pool: MySqlPool) {
+async fn time_conflict_holds_under_concurrency(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
     // A와 B는 시간이 겹친다. 여러 번 반복해 경쟁 순서를 바꿔 본다.
@@ -201,7 +223,7 @@ async fn time_conflict_holds_under_concurrency(pool: MySqlPool) {
             reserve_input(user, ids::A, format!("a{round}")),
             reserve_input(user, ids::B, format!("b{round}")),
         ];
-        let results = reserve_all(&pool, requests).await;
+        let results = reserve_all(&pool, mode, requests).await;
         assert_others_are(&results, &[Outcome::TimeConflict, Outcome::SoldOut]);
         let confirmed_count = scalar_i64(
             &pool,
@@ -215,11 +237,13 @@ async fn time_conflict_holds_under_concurrency(pool: MySqlPool) {
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn cancel_racing_with_reserve_never_loses_or_duplicates_a_seat(pool: MySqlPool) {
+async fn cancel_racing_with_reserve_never_loses_or_duplicates_a_seat(
+    pool: MySqlPool,
+    mode: JudgeMode,
+) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
-    let judge = Judge::new(pool.clone(), MAX_RETRIES);
+    let judge = judge(&pool, mode);
     let holder = ids::user(2);
     let Ok(ReserveResult::Confirmed { reservation_id, .. }) = judge
         .reserve(&reserve_input(holder, ids::F, "hold".to_string()))
@@ -284,8 +308,7 @@ impl Lcg {
     }
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn random_storm_keeps_invariants(pool: MySqlPool) {
+async fn random_storm_keeps_invariants(pool: MySqlPool, mode: JudgeMode) {
     const OPERATIONS: u64 = 600;
     const BATCH: u64 = 20;
     const USERS: u64 = 29; // 사용자 2~30
@@ -305,7 +328,7 @@ async fn random_storm_keeps_invariants(pool: MySqlPool) {
             let class = CLASSES[rng.next(CLASSES.len() as u64) as usize];
             let cancel_instead = rng.next(3) == 0;
             let key = format!("op-{batch}-{i}");
-            let judge = Judge::new(pool.clone(), MAX_RETRIES);
+            let judge = judge(&pool, mode);
             let pool = pool.clone();
             set.spawn(async move {
                 if cancel_instead {
@@ -384,9 +407,9 @@ async fn let_requests_queue() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
 async fn same_key_requests_that_both_passed_the_idempotency_check_share_one_reservation(
     pool: MySqlPool,
+    mode: JudgeMode,
 ) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
@@ -395,7 +418,7 @@ async fn same_key_requests_that_both_passed_the_idempotency_check_share_one_rese
         let hold = hold_class_lock(&pool, class).await;
         let mut set = JoinSet::new();
         for _ in 0..2 {
-            let judge = Judge::new(pool.clone(), MAX_RETRIES);
+            let judge = judge(&pool, mode);
             let input = reserve_input(user, class, "same".to_string());
             set.spawn(async move { judge.reserve(&input).await });
         }
@@ -414,8 +437,7 @@ async fn same_key_requests_that_both_passed_the_idempotency_check_share_one_rese
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn round_closing_while_waiting_for_the_seat_lock_is_closed(pool: MySqlPool) {
+async fn round_closing_while_waiting_for_the_seat_lock_is_closed(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
     let hold = hold_class_lock(&pool, ids::A).await;
@@ -424,7 +446,7 @@ async fn round_closing_while_waiting_for_the_seat_lock_is_closed(pool: MySqlPool
         .execute(&pool)
         .await
         .unwrap();
-    let judge = Judge::new(pool.clone(), MAX_RETRIES);
+    let judge = judge(&pool, mode);
     let waiting = tokio::spawn(async move {
         judge
             .reserve(&reserve_input(ids::user(2), ids::A, "k1".to_string()))
@@ -442,29 +464,39 @@ async fn round_closing_while_waiting_for_the_seat_lock_is_closed(pool: MySqlPool
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn different_classes_do_not_deadlock_each_other(pool: MySqlPool) {
+async fn different_classes_do_not_deadlock_each_other(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
     // 예약 테이블이 비어 있는 오픈 직후와 같은 상태에서, 서로 다른 반에 요청이 동시에 들어온다.
-    // 재시도 없이도 교착으로 실패하는 요청이 없어야 한다.
+    // atomic: 재시도 없이도 교착으로 실패하는 요청이 없어야 한다.
+    // legacy: 없는 행을 잠금 읽기로 찾으므로 색인의 빈 구간이 잠겨 교착이 난다(이 방식의 비용이다).
+    //         교착은 BUSY로 끝나고 불변 조건은 지켜져야 한다.
     let classes = [ids::A, ids::C, ids::D, ids::E, ids::F];
     for round in 0..4u64 {
         let mut set = JoinSet::new();
         for n in 0..25u64 {
-            let judge = Judge::new(pool.clone(), 0);
+            let judge = Judge::new(pool.clone(), 0).with_mode(mode);
             let class = classes[(n % classes.len() as u64) as usize];
             let input = reserve_input(ids::user(2 + n), class, format!("r{round}-{n}"));
             set.spawn(async move { judge.reserve(&input).await });
         }
         while let Some(joined) = set.join_next().await {
             let result = joined.unwrap();
-            assert!(
-                !matches!(result, Err(JudgeError::Busy)),
-                "교착으로 실패: {result:?}"
-            );
-            assert!(result.is_ok(), "{result:?}");
+            match mode {
+                JudgeMode::Atomic => {
+                    assert!(
+                        !matches!(result, Err(JudgeError::Busy)),
+                        "교착으로 실패: {result:?}"
+                    );
+                    assert!(result.is_ok(), "{result:?}");
+                }
+                JudgeMode::Legacy => assert!(
+                    result.is_ok() || matches!(result, Err(JudgeError::Busy)),
+                    "{result:?}"
+                ),
+            }
         }
+        assert_eq!(violations(&pool).await, Vec::<String>::new());
         sqlx::query("DELETE FROM user_slots")
             .execute(&pool)
             .await
@@ -488,11 +520,10 @@ async fn different_classes_do_not_deadlock_each_other(pool: MySqlPool) {
     }
 }
 
-#[sqlx::test(migrations = "../../../migrations")]
-async fn concurrent_cancels_return_the_seat_once(pool: MySqlPool) {
+async fn concurrent_cancels_return_the_seat_once(pool: MySqlPool, mode: JudgeMode) {
     seed_small(&pool).await;
     let pool = wide_pool(&pool, CONNECTIONS).await;
-    let judge = Judge::new(pool.clone(), MAX_RETRIES);
+    let judge = judge(&pool, mode);
     judge
         .reserve(&reserve_input(ids::user(3), ids::A, "other".to_string()))
         .await
@@ -535,3 +566,42 @@ async fn concurrent_cancels_return_the_seat_once(pool: MySqlPool) {
     assert_eq!(reserved(&pool, ids::A).await, 1);
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
+
+/// 본문 함수마다 두 방식의 테스트를 만든다: `atomic::이름`, `legacy::이름`.
+macro_rules! for_both_modes {
+    ($($name:ident),* $(,)?) => {
+        mod atomic {
+            use super::*;
+            $(
+                #[sqlx::test(migrations = "../../../migrations")]
+                async fn $name(pool: MySqlPool) {
+                    super::$name(pool, JudgeMode::Atomic).await;
+                }
+            )*
+        }
+        mod legacy {
+            use super::*;
+            $(
+                #[sqlx::test(migrations = "../../../migrations")]
+                async fn $name(pool: MySqlPool) {
+                    super::$name(pool, JudgeMode::Legacy).await;
+                }
+            )*
+        }
+    };
+}
+
+for_both_modes!(
+    last_seat_goes_to_exactly_one_of_many,
+    same_user_concurrent_requests_confirm_once,
+    same_key_concurrent_requests_share_one_reservation,
+    same_key_on_the_last_seat_is_never_told_sold_out,
+    limit_holds_under_concurrency,
+    time_conflict_holds_under_concurrency,
+    cancel_racing_with_reserve_never_loses_or_duplicates_a_seat,
+    random_storm_keeps_invariants,
+    same_key_requests_that_both_passed_the_idempotency_check_share_one_reservation,
+    round_closing_while_waiting_for_the_seat_lock_is_closed,
+    different_classes_do_not_deadlock_each_other,
+    concurrent_cancels_return_the_seat_once,
+);

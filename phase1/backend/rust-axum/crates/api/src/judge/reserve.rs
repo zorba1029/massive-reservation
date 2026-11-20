@@ -1,20 +1,23 @@
-//! 예약 판정 트랜잭션의 한 번의 시도.
+//! 예약 판정 트랜잭션의 한 번의 시도 (`atomic`, 권장 구조).
+//! 멱등 확인과 반·회차 확인(1~2번)은 `legacy`와 함께 쓴다.
 
 use domain::Outcome;
 use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
 use super::db_error::{DbFailure, classify};
-use super::{Judge, JudgeError, ReserveInput, ReserveResult, Stop, before_commit};
+use super::{
+    Judge, JudgeError, OP_RESERVE, ReserveInput, ReserveResult, RetryReason, Stop, before_commit,
+};
 
-const CK_QUOTA_WITHIN_MAX: &str = "ck_quota_within_max";
-const UQ_EVENTS_IDEM: &str = "uq_events_idem";
-const PRIMARY: &str = "PRIMARY";
+pub(super) const CK_QUOTA_WITHIN_MAX: &str = "ck_quota_within_max";
+pub(super) const UQ_EVENTS_IDEM: &str = "uq_events_idem";
+pub(super) const PRIMARY: &str = "PRIMARY";
 
-type Tx = Transaction<'static, MySql>;
+pub(super) type Tx = Transaction<'static, MySql>;
 
 /// 거절: 트랜잭션을 되돌려 아무것도 남기지 않는다.
-async fn reject(tx: Tx, outcome: Outcome) -> Result<ReserveResult, Stop> {
+pub(super) async fn reject(tx: Tx, outcome: Outcome) -> Result<ReserveResult, Stop> {
     tx.rollback().await.map_err(before_commit)?;
     Ok(ReserveResult::Rejected(outcome))
 }
@@ -25,7 +28,7 @@ async fn reject(tx: Tx, outcome: Outcome) -> Result<ReserveResult, Stop> {
 /// 커밋 전이라 보이지 않는다) 반의 행 잠금에서 기다린다. 앞의 요청이 커밋하고 나면 뒤의 요청에게는
 /// "좌석 없음"이나 "이미 예약함" 등으로 보인다. 그대로 거절하면 성공한 요청과 같은 키인데 실패를
 /// 응답하게 되므로, 되돌린 뒤 새 시점에서 멱등 키를 다시 확인한다.
-async fn reject_unless_replayed(
+pub(super) async fn reject_unless_replayed(
     judge: &Judge,
     tx: Tx,
     input: &ReserveInput,
@@ -55,14 +58,30 @@ async fn reject_unless_replayed(
     })
 }
 
-async fn fail<T>(tx: Tx, err: JudgeError) -> Result<T, Stop> {
+pub(super) async fn fail<T>(tx: Tx, err: JudgeError) -> Result<T, Stop> {
     tx.rollback().await.map_err(before_commit)?;
     Err(Stop::Fail(err))
 }
 
-pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<ReserveResult, Stop> {
-    let mut tx = judge.begin().await?;
+/// 1~2번(멱등 확인, 반·회차 확인)을 통과한 반.
+pub(super) struct OpenClass {
+    pub round_id: u64,
+    pub max_per_user: u32,
+    pub capacity: u32,
+}
 
+/// 1~2번의 결과: 판정을 계속하거나, 여기서 끝난 결과.
+pub(super) enum Gate {
+    Proceed(Tx, OpenClass),
+    Done(ReserveResult),
+}
+
+/// 1. 멱등 확인과 2. 반·회차 확인. 두 판정 방식이 함께 쓴다.
+pub(super) async fn check_request(
+    judge: &Judge,
+    mut tx: Tx,
+    input: &ReserveInput,
+) -> Result<Gate, Stop> {
     // 1. 멱등 확인: 같은 키로 이미 기록된 확정이 있으면 그것을 돌려준다.
     //    단, 그 확정이 예약의 현재 상태일 때만이다. 그 뒤에 취소됐다면 옛 키로 "확정"을 돌려주지 않는다.
     let prior = sqlx::query!(
@@ -85,10 +104,10 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
         return match prior.reservation_id {
             Some(reservation_id) if same_request && prior.is_current != 0 => {
                 tx.rollback().await.map_err(before_commit)?;
-                Ok(ReserveResult::Confirmed {
+                Ok(Gate::Done(ReserveResult::Confirmed {
                     reservation_id,
                     replayed: true,
-                })
+                }))
             }
             // 이벤트는 있는데 예약 행이 없다. 정합성이 깨진 상태이므로 성공으로 답하지 않는다.
             None if same_request => fail(tx, JudgeError::Unknown).await,
@@ -99,7 +118,7 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
     // 2. 반과 회차를 확인한다. 오픈 여부는 DB의 시계로 판정한다.
     let class = sqlx::query!(
         "SELECT c.complex_id AS `complex_id!: u64`, c.round_id AS `round_id!: u64`, \
-                ro.max_per_user AS `max_per_user!: u32`, \
+                ro.max_per_user AS `max_per_user!: u32`, c.capacity AS `capacity!: u32`, \
                 CAST(NOW(6) < ro.open_at AS SIGNED) AS `not_open!: i64`, \
                 CAST(NOW(6) >= ro.close_at AS SIGNED) AS `closed!: i64` \
          FROM classes c JOIN rounds ro ON ro.id = c.round_id WHERE c.id = ?",
@@ -119,11 +138,30 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
     }
     if class.not_open != 0 {
         // 오픈 전에는 이 회차에 확정된 예약이 있을 수 없으므로 멱등 키를 다시 확인하지 않는다.
-        return reject(tx, Outcome::NotOpen).await;
+        return reject(tx, Outcome::NotOpen).await.map(Gate::Done);
     }
     if class.closed != 0 {
-        return reject_unless_replayed(judge, tx, input, Outcome::Closed).await;
+        return reject_unless_replayed(judge, tx, input, Outcome::Closed)
+            .await
+            .map(Gate::Done);
     }
+    Ok(Gate::Proceed(
+        tx,
+        OpenClass {
+            round_id: class.round_id,
+            max_per_user: class.max_per_user,
+            capacity: class.capacity,
+        },
+    ))
+}
+
+pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<ReserveResult, Stop> {
+    let tx = judge.begin().await?;
+    let _timer = judge.tx_timer(OP_RESERVE);
+    let (mut tx, class) = match check_request(judge, tx, input).await? {
+        Gate::Proceed(tx, class) => (tx, class),
+        Gate::Done(result) => return Ok(result),
+    };
 
     // 3. 좌석: 조건부 갱신의 영향 행 수로 판정한다. 이 행 잠금이 같은 반의 요청을 줄 세운다.
     let seat = sqlx::query!(
@@ -251,7 +289,7 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
             // 같은 멱등 키의 요청이 동시에 들어와 먼저 기록됐다. 되돌리고 처음부터 다시 하면 1번에서 그 결과를 돌려준다.
             DbFailure::Duplicate { index } if index == UQ_EVENTS_IDEM => {
                 tx.rollback().await.map_err(before_commit)?;
-                Err(Stop::Retry)
+                Err(Stop::Retry(RetryReason::Idem))
             }
             _ => Err(before_commit(err)),
         };

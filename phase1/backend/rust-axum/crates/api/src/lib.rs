@@ -43,8 +43,9 @@ impl AppState {
     pub fn new(pool: MySqlPool, config: &AppConfig) -> Result<Self, prometheus::Error> {
         let metrics = Arc::new(Metrics::new()?);
         metrics.set_config_info(config);
-        let judge =
-            judge::Judge::new(pool.clone(), config.judge_max_retries).with_metrics(metrics.clone());
+        let judge = judge::Judge::new(pool.clone(), config.judge_max_retries)
+            .with_mode(config.judge_mode)
+            .with_metrics(metrics.clone());
         Ok(Self {
             pool,
             metrics,

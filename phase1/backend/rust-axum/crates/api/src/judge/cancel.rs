@@ -5,7 +5,9 @@ use sqlx::{MySql, Transaction};
 use uuid::Uuid;
 
 use super::db_error::{DbFailure, classify};
-use super::{CancelInput, CancelResult, Judge, JudgeError, Stop, before_commit};
+use super::{
+    CancelInput, CancelResult, Judge, JudgeError, OP_CANCEL, RetryReason, Stop, before_commit,
+};
 
 const UQ_EVENTS_IDEM: &str = "uq_events_idem";
 
@@ -23,6 +25,7 @@ async fn fail<T>(tx: Tx, err: JudgeError) -> Result<T, Stop> {
 
 pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<CancelResult, Stop> {
     let mut tx = judge.begin().await?;
+    let _timer = judge.tx_timer(OP_CANCEL);
 
     // 예약 행을 잠금 없이 읽어 대상 반을 안다. 잠금은 아래에서 정해진 순서(반 → 예약)로 잡는다.
     let reservation = sqlx::query!(
@@ -163,7 +166,7 @@ pub(super) async fn attempt(judge: &Judge, input: &CancelInput) -> Result<Cancel
             // 같은 키의 취소가 동시에 들어와 먼저 기록됐다. 다시 하면 위의 멱등 확인에서 그 결과를 돌려준다.
             DbFailure::Duplicate { index } if index == UQ_EVENTS_IDEM => {
                 tx.rollback().await.map_err(before_commit)?;
-                Err(Stop::Retry)
+                Err(Stop::Retry(RetryReason::Idem))
             }
             _ => Err(before_commit(err)),
         };
