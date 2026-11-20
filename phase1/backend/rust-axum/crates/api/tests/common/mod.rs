@@ -173,6 +173,11 @@ pub fn app(pool: MySqlPool) -> Router {
     build_router(state(pool))
 }
 
+/// 설정을 바꾼 앱(판정 방식, 잔여석 조회 방식, 외부 호출 지연 등).
+pub fn app_with(pool: MySqlPool, config: &AppConfig) -> Router {
+    build_router(AppState::new(pool, config).unwrap())
+}
+
 /// 로그인 없이 토큰을 발급한다.
 pub fn token_for(user_id: u64, complex_id: u64) -> String {
     api::TokenKeys::new(JWT_SECRET, 3600)
@@ -262,6 +267,19 @@ pub async fn scalar_i64(pool: &MySqlPool, sql: &str) -> i64 {
         .fetch_one(pool)
         .await
         .unwrap_or_else(|e| panic!("{sql}: {e}"))
+}
+
+/// 응답 기록 파일과 대조한 검증 결과. 기록은 임시 파일에 써서 넘기고 끝나면 지운다.
+pub async fn verify_with_events(pool: &MySqlPool, lines: &[String]) -> verifier::Report {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let path = std::env::temp_dir().join(format!("events-{}-{nanos}.jsonl", std::process::id()));
+    std::fs::write(&path, lines.join("\n")).unwrap();
+    let report = verifier::run_checks(pool, Some(&path)).await.unwrap();
+    std::fs::remove_file(&path).ok();
+    report
 }
 
 /// 정합성 검증 도구의 위반 목록. 비어 있어야 정상이다.

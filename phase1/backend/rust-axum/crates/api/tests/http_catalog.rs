@@ -5,7 +5,7 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use common::{app, call, get, ids, seed_small, token_for};
+use common::{app, app_with, call, get, ids, seed_small, test_config, token_for};
 use sqlx::MySqlPool;
 use tower::ServiceExt;
 
@@ -243,4 +243,53 @@ async fn read_paths_record_pool_wait(pool: MySqlPool) {
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
     assert!(count >= 3, "연결 대기 기록 {count}건\n{body}");
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn per_class_availability_matches_the_counter(pool: MySqlPool) {
+    seed_small(&pool).await;
+    let counter = app(pool.clone());
+    let mut per_class_config = test_config();
+    per_class_config.availability_mode = api::AvailabilityMode::PerClass;
+    let per_class = app_with(pool, &per_class_config);
+
+    // 예약 몇 건과 취소 한 건.
+    let path = |class: u64| format!("/api/v1/rounds/1/classes/{class}/reservations");
+    let mut first_id = None;
+    for (user, class) in [(2, ids::A), (3, ids::A), (2, ids::C), (4, ids::F)] {
+        let token = token_for(ids::user(user), ids::COMPLEX_1);
+        let key = format!("k-{user}-{class}");
+        let (status, json) = call(
+            &counter,
+            Method::POST,
+            &path(class),
+            Some(&token),
+            Some(&key),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{json}");
+        first_id.get_or_insert(json["reservation_id"].as_u64().unwrap());
+    }
+    let token = token_for(ids::user(2), ids::COMPLEX_1);
+    let cancel = format!("/api/v1/reservations/{}", first_id.unwrap());
+    let (status, json) = call(
+        &counter,
+        Method::DELETE,
+        &cancel,
+        Some(&token),
+        Some("c1"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{json}");
+
+    let (status, by_counter) = get(&counter, "/api/v1/rounds/1/availability", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{by_counter}");
+    let (status, by_class) = get(&per_class, "/api/v1/rounds/1/availability", Some(&token)).await;
+    assert_eq!(status, StatusCode::OK, "{by_class}");
+    assert_eq!(by_class["classes"], by_counter["classes"]);
+    // 취소가 반영됐다: A는 정원 2에 확정 1(사용자 3)이다.
+    assert_eq!(by_class["classes"][0]["remaining"], 1);
+    assert!(by_class["as_of_ms"].as_u64().unwrap() > 0);
 }

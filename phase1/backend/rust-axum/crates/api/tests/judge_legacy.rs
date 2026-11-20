@@ -1,12 +1,17 @@
 //! 세고 나서 넣는 판정(`JUDGE=legacy`): 응답 종류별 결과와, 거절 뒤에 아무것도 남지 않는지.
 //! 비교용으로 일부러 넣은 경로지만 불변 조건(정원, 중복, 상한, 시간 겹침, 멱등)은 지켜야 한다.
+//!
+//! 파일 끝에는 단지서버를 흉내 낸 지연(`UPSTREAM_DELAY_MS`, `UPSTREAM_IN_TX`)의 테스트가 있다.
+//! 이 테스트들은 두 판정 방식으로 돈다(`upstream_atomic::이름`, `upstream_legacy::이름`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
 
 use api::JudgeMode;
-use api::judge::{CancelInput, JudgeError, ReserveInput, ReserveResult};
-use common::{ids, scalar_i64, seed_small, violations};
+use std::time::{Duration, Instant};
+
+use api::judge::{CancelInput, Judge, JudgeError, ReserveInput, ReserveResult, Upstream};
+use common::{ids, scalar_i64, seed_small, violations, wide_pool};
 use domain::Outcome;
 use sqlx::MySqlPool;
 
@@ -257,3 +262,138 @@ async fn reserve_again_after_cancel_reuses_the_row(pool: MySqlPool) {
     assert_eq!(traces_of(&pool, ids::user(2)).await[..3], [1, 1, 1]);
     assert_eq!(violations(&pool).await, Vec::<String>::new());
 }
+
+// ---- 단지서버를 흉내 낸 지연 ----
+
+fn delayed(pool: &MySqlPool, mode: JudgeMode, delay_ms: u64, in_tx: bool) -> Judge {
+    common::judge(pool, mode).with_upstream(Upstream {
+        delay: Duration::from_millis(delay_ms),
+        in_tx,
+    })
+}
+
+/// 판정 중인 요청이 앞부분을 지나 지연에 들어갈 시간.
+const SETTLE: Duration = Duration::from_millis(50);
+
+async fn in_tx_delay_holds_the_connection(pool: MySqlPool, mode: JudgeMode) {
+    seed_small(&pool).await;
+    let pool = wide_pool(&pool, 1).await;
+    let judge = delayed(&pool, mode, 300, true);
+    let running =
+        tokio::spawn(async move { judge.reserve(&input(ids::user(2), ids::A, "k1")).await });
+    tokio::time::sleep(SETTLE).await;
+    // 연결이 하나뿐인 풀: 판정이 트랜잭션을 쥔 채 기다리므로 남는 연결이 없다.
+    assert!(
+        pool.try_acquire().is_none(),
+        "지연 중에는 연결을 쥐고 있어야 한다"
+    );
+    confirmed_id(running.await.unwrap());
+    // sqlx는 연결을 별도 작업에서 풀로 돌려주므로 잠깐 기다려 얻는다.
+    let back = tokio::time::timeout(Duration::from_millis(500), pool.acquire()).await;
+    assert!(
+        back.is_ok_and(|conn| conn.is_ok()),
+        "판정이 끝나면 연결을 돌려준다"
+    );
+}
+
+async fn after_commit_delay_releases_the_connection(pool: MySqlPool, mode: JudgeMode) {
+    seed_small(&pool).await;
+    let pool = wide_pool(&pool, 1).await;
+    let judge = delayed(&pool, mode, 300, false);
+    let started = Instant::now();
+    let running =
+        tokio::spawn(async move { judge.reserve(&input(ids::user(2), ids::A, "k1")).await });
+    tokio::time::sleep(SETTLE).await;
+    {
+        // 커밋 뒤에 기다리므로 연결은 이미 돌아왔고, 확정은 DB에 있다.
+        let mut conn = pool
+            .try_acquire()
+            .expect("커밋 뒤의 지연 중에는 연결이 남아 있어야 한다");
+        let confirmed: i64 = sqlx::query_scalar(
+            "SELECT CAST(COUNT(*) AS SIGNED) FROM reservations WHERE user_id = 2 AND status = 'CONFIRMED'",
+        )
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+        assert_eq!(confirmed, 1);
+    }
+    confirmed_id(running.await.unwrap());
+    assert!(
+        started.elapsed() >= Duration::from_millis(300),
+        "응답은 지연이 지난 뒤에 온다: {:?}",
+        started.elapsed()
+    );
+}
+
+async fn rejections_are_not_delayed(pool: MySqlPool, mode: JudgeMode) {
+    seed_small(&pool).await;
+    confirmed_id(
+        common::judge(&pool, mode)
+            .reserve(&input(ids::user(2), ids::F, "k1"))
+            .await,
+    );
+    for in_tx in [true, false] {
+        let judge = delayed(&pool, mode, 500, in_tx);
+        let started = Instant::now();
+        let result = judge
+            .reserve(&input(ids::user(3), ids::F, &format!("k-{in_tx}")))
+            .await;
+        assert_rejected(result, Outcome::SoldOut);
+        assert!(
+            started.elapsed() < Duration::from_millis(200),
+            "거절에는 지연이 없다(in_tx = {in_tx}): {:?}",
+            started.elapsed()
+        );
+    }
+}
+
+async fn caller_gives_up_but_the_confirmation_stands(pool: MySqlPool, mode: JudgeMode) {
+    seed_small(&pool).await;
+    let judge = delayed(&pool, mode, 500, true);
+    // 호출자는 100ms만 기다리고 포기한다. 판정은 별도 작업에서 계속된다(서버가 처리를 이어 간다).
+    let worker = judge.clone();
+    let running =
+        tokio::spawn(async move { worker.reserve(&input(ids::user(2), ids::A, "k1")).await });
+    let waited = tokio::time::timeout(Duration::from_millis(100), running).await;
+    assert!(waited.is_err(), "100ms 안에 끝나면 안 된다");
+
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let again = judge.reserve(&input(ids::user(2), ids::A, "k1")).await;
+    assert!(
+        matches!(again, Ok(ReserveResult::Confirmed { replayed: true, .. })),
+        "같은 키로 다시 부르면 이전 확정을 돌려준다: {again:?}"
+    );
+    assert_eq!(reserved(&pool, ids::A).await, 1);
+    assert_eq!(violations(&pool).await, Vec::<String>::new());
+}
+
+/// 본문 함수마다 두 판정 방식의 테스트를 만든다.
+macro_rules! for_both_modes {
+    ($($name:ident),* $(,)?) => {
+        mod upstream_atomic {
+            use super::*;
+            $(
+                #[sqlx::test(migrations = "../../../migrations")]
+                async fn $name(pool: MySqlPool) {
+                    super::$name(pool, JudgeMode::Atomic).await;
+                }
+            )*
+        }
+        mod upstream_legacy {
+            use super::*;
+            $(
+                #[sqlx::test(migrations = "../../../migrations")]
+                async fn $name(pool: MySqlPool) {
+                    super::$name(pool, JudgeMode::Legacy).await;
+                }
+            )*
+        }
+    };
+}
+
+for_both_modes!(
+    in_tx_delay_holds_the_connection,
+    after_commit_delay_releases_the_connection,
+    rejections_are_not_delayed,
+    caller_gives_up_but_the_confirmation_stands,
+);

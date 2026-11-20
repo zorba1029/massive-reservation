@@ -37,7 +37,20 @@ pub struct Judge {
     /// 교착·잠금 대기 시간 초과가 났을 때 다시 시도하는 횟수.
     max_retries: u32,
     mode: JudgeMode,
+    upstream: Upstream,
     metrics: Option<Arc<Metrics>>,
+}
+
+/// 단지서버를 흉내 낸 외부 호출 **[가정]**. 비교 대상으로 일부러 넣은 지연이다.
+///
+/// 새로 확정한 예약에만 `delay`만큼 기다린다. 거절과 재응답(같은 멱등 키)에는 지연이 없다.
+/// - `in_tx = true`: 기록을 모두 쓴 뒤 **커밋 직전에** 기다린다. 그동안 연결과 행 잠금을 쥔다.
+///   권장 구조(L1)의 규칙("트랜잭션 안에서 외부 호출을 하지 않는다")에 어긋나는 실험용 예외다.
+/// - `in_tx = false`: **커밋 뒤에** 기다린다. 연결은 이미 돌려줬고, 응답만 늦어진다.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Upstream {
+    pub delay: Duration,
+    pub in_tx: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -133,6 +146,7 @@ impl Judge {
             pool,
             max_retries,
             mode: JudgeMode::Atomic,
+            upstream: Upstream::default(),
             metrics: None,
         }
     }
@@ -140,6 +154,12 @@ impl Judge {
     /// 예약 판정 방식을 정한다. 기본은 `Atomic`이다.
     pub fn with_mode(mut self, mode: JudgeMode) -> Self {
         self.mode = mode;
+        self
+    }
+
+    /// 외부 호출 흉내를 정한다. 기본은 지연 없음이다.
+    pub fn with_upstream(mut self, upstream: Upstream) -> Self {
+        self.upstream = upstream;
         self
     }
 
@@ -158,7 +178,21 @@ impl Judge {
                 JudgeMode::Legacy => legacy::attempt(self, input).await,
             };
             match result {
-                Ok(result) => return Ok(result),
+                Ok(result) => {
+                    // 커밋 뒤의 외부 호출: 새로 확정한 경우에만 기다린다.
+                    if !self.upstream.in_tx
+                        && matches!(
+                            result,
+                            ReserveResult::Confirmed {
+                                replayed: false,
+                                ..
+                            }
+                        )
+                    {
+                        self.wait_upstream().await;
+                    }
+                    return Ok(result);
+                }
                 Err(Stop::Fail(err)) => return Err(err),
                 Err(Stop::Retry(reason)) => {
                     self.count_retry(OP_RESERVE, reason);
@@ -188,6 +222,19 @@ impl Judge {
                     tokio::time::sleep(RETRY_BACKOFF * attempt).await;
                 }
             }
+        }
+    }
+
+    /// 커밋 직전의 외부 호출(`in_tx`가 켜진 경우). 기록을 모두 쓴 뒤 시도 함수가 부른다.
+    async fn upstream_before_commit(&self) {
+        if self.upstream.in_tx {
+            self.wait_upstream().await;
+        }
+    }
+
+    async fn wait_upstream(&self) {
+        if !self.upstream.delay.is_zero() {
+            tokio::time::sleep(self.upstream.delay).await;
         }
     }
 

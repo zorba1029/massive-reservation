@@ -219,6 +219,9 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
         return rejected_by_constraint(judge, tx, input, err).await;
     }
 
+    // 외부 호출 흉내(`UPSTREAM_IN_TX`가 켜진 경우). 연결과 잠금을 쥔 채 기다린다.
+    judge.upstream_before_commit().await;
+
     // 8. 커밋. 여기서 실패하면 반영 여부를 알 수 없다.
     tx.commit()
         .await

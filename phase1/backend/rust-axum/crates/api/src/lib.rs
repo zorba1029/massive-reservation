@@ -45,6 +45,10 @@ impl AppState {
         metrics.set_config_info(config);
         let judge = judge::Judge::new(pool.clone(), config.judge_max_retries)
             .with_mode(config.judge_mode)
+            .with_upstream(judge::Upstream {
+                delay: std::time::Duration::from_millis(config.upstream_delay_ms),
+                in_tx: config.upstream_in_tx,
+            })
             .with_metrics(metrics.clone());
         Ok(Self {
             pool,

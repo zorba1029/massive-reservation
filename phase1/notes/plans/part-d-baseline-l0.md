@@ -249,7 +249,7 @@ phase1/notes/design-guide.md   # DB만 쓰는 구조의 설계서 (Part D에서 
   - 이것은 단지서버 연동이 아니다. "외부 응답을 기다리는 동안 DB 연결을 쥐는 구조"의 영향을 재는 장치이고, 지연만 있는 가짜다. `atomic`에 `UPSTREAM_IN_TX=on`을 주는 조합은 원인을 가리기 위한 실험용이며, L1의 규칙("트랜잭션 안에서 외부 호출을 하지 않는다")의 예외로 주석에 적는다.
   - `AVAILABILITY=per_class`일 때의 잔여석 조회: 응답 형식은 같고, 반마다 쿼리 한 번(`SELECT COUNT(*) FROM reservations WHERE class_id = ? AND status = 'CONFIRMED'`)으로 확정 수를 세어 `정원 − 확정 수`를 돌려준다. 한 요청이 연결 하나를 쥔 채 반의 수만큼 쿼리를 보낸다.
 
-- [ ] **Step 1: 실패하는 테스트 작성**
+- [x] **Step 1: 실패하는 테스트 작성**
   - `tests/judge_legacy.rs`(두 방식 모두로 돈다):
     - `in_tx_delay_holds_the_connection`: 풀 크기 1, 지연 300ms, `in_tx` 켬. 예약 하나를 시작하고 50ms 뒤 `pool.try_acquire()`가 `None`이다. 예약이 끝나면 `Some`이다.
     - `after_commit_delay_releases_the_connection`: 같은 조건에 `in_tx` 끔. 50ms 뒤 `pool.try_acquire()`가 `Some`이고, DB에는 이미 확정이 있다. 예약의 응답은 300ms가 지난 뒤에 온다.
@@ -259,9 +259,9 @@ phase1/notes/design-guide.md   # DB만 쓰는 구조의 설계서 (Part D에서 
     - `per_class_availability_matches_the_counter`: 예약 몇 건과 취소 한 건을 만든 뒤, 두 조회 방식으로 만든 앱의 `/availability` 응답에서 `classes` 배열이 같다.
   - `tests/http_reservations.rs`:
     - `uncertain_then_replayed_is_not_a_violation`: 위의 포기 뒤 재응답 흐름을 기록 파일로 만들어(`TIMEOUT` → 같은 키의 `CONFIRMED` 200) 검증 도구를 돌리면 위반 0건, `uncertain_pairs == 0`.
-- [ ] **Step 2: 실패 확인.** Run: `cargo test -p api --test judge_legacy --test http_catalog --test http_reservations` — Expected: 새 테스트 FAIL.
-- [ ] **Step 3: 구현.**
-- [ ] **Step 4: 통과 확인.** Run: `make sqlx-prepare && make lint && make test` — Expected: 전체 통과. 이어서 Task 3 Step 5의 20회 반복을 다시 돈다.
+- [x] **Step 2: 실패 확인.** Run: `cargo test -p api --test judge_legacy --test http_catalog --test http_reservations` — Expected: 새 테스트 FAIL.
+- [x] **Step 3: 구현.**
+- [x] **Step 4: 통과 확인.** Run: `make sqlx-prepare && make lint && make test` — Expected: 전체 통과. 이어서 Task 3 Step 5의 20회 반복을 다시 돈다. — 결과: 테스트 203개 통과, 동시 실행 20/20. sqlx는 트랜잭션이 끝난 뒤 연결을 별도 작업에서 풀로 돌려주므로, "연결을 돌려준다" 확인은 짧게 기다려 얻는 방식으로 쓴다.
 - [ ] **Step 5: 커밋 (사용자 확인 후)** — `feat(api): 단지서버를 흉내 낸 지연과 반마다 세는 잔여석 조회를 설정으로 추가`
 
 ### Task 5: 구성 묶음, 보고서, 설계서의 틀

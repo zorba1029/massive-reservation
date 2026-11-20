@@ -295,6 +295,10 @@ pub(super) async fn attempt(judge: &Judge, input: &ReserveInput) -> Result<Reser
         };
     }
 
+    // 외부 호출 흉내(`UPSTREAM_IN_TX`가 켜진 경우). 연결과 잠금을 쥔 채 기다린다.
+    // 권장 구조에서는 끄는 실험용 예외다.
+    judge.upstream_before_commit().await;
+
     // 8. 커밋. 여기서 실패하면 반영 여부를 알 수 없다.
     tx.commit()
         .await

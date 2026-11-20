@@ -4,7 +4,10 @@
 mod common;
 
 use axum::http::{Method, StatusCode};
-use common::{app, call, get, ids, scalar_i64, seed_small, token_for, violations};
+use common::{
+    app, app_with, call, get, ids, scalar_i64, seed_small, test_config, token_for,
+    verify_with_events, violations,
+};
 use serde_json::Value;
 use sqlx::MySqlPool;
 
@@ -305,4 +308,68 @@ async fn outcome_counter_increments(pool: MySqlPool) {
         text.contains(r#"db_pool_acquire_duration_seconds_count{pool="default"}"#),
         "{text}"
     );
+}
+
+/// 부하 발생기가 남기는 응답 기록 한 줄과 같은 모양. 검증 도구는 `{"evt"`로 시작하는 줄만 읽으므로
+/// 키 순서를 지켜 직접 쓴다(`json!`은 키를 정렬한다).
+fn event_line(
+    user: u64,
+    class: u64,
+    key: &str,
+    code: &str,
+    status: u16,
+    reservation_id: Option<u64>,
+    seq: u64,
+) -> String {
+    let reservation = reservation_id
+        .map(|id| format!(r#","reservation_id":{id}"#))
+        .unwrap_or_default();
+    format!(
+        r#"{{"evt":"reserve","user_id":{user},"class_id":{class},"idem_key":"{key}","code":"{code}","status":{status}{reservation},"seq":{seq},"t_ms":0,"dur_ms":0}}"#
+    )
+}
+
+#[sqlx::test(migrations = "../../../migrations")]
+async fn uncertain_then_replayed_is_not_a_violation(pool: MySqlPool) {
+    seed_small(&pool).await;
+    // 외부 응답을 연결을 쥔 채 500ms 기다리는 서버.
+    let mut config = test_config();
+    config.upstream_delay_ms = 500;
+    config.upstream_in_tx = true;
+    let app = app_with(pool.clone(), &config);
+    let token = token_for(ids::user(2), ids::COMPLEX_1);
+
+    // 사용자는 100ms만 기다리고 포기한다(응답을 받지 못함 = TIMEOUT). 서버는 처리를 이어 간다.
+    let first = {
+        let app = app.clone();
+        let token = token.clone();
+        tokio::spawn(async move { reserve(&app, &token, ids::A, "k1").await })
+    };
+    let waited = tokio::time::timeout(std::time::Duration::from_millis(100), first).await;
+    assert!(waited.is_err(), "100ms 안에 응답하면 안 된다");
+
+    // 결과를 모르므로 같은 키로 다시 보낸다. 이전 확정을 돌려받는다.
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    let (status, again) = reserve(&app, &token, ids::A, "k1").await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["code"], "CONFIRMED");
+    let reservation_id = again["reservation_id"].as_u64().unwrap();
+
+    let lines = vec![
+        event_line(ids::user(2), ids::A, "k1", "TIMEOUT", 0, None, 1),
+        event_line(
+            ids::user(2),
+            ids::A,
+            "k1",
+            "CONFIRMED",
+            200,
+            Some(reservation_id),
+            2,
+        ),
+    ];
+    let report = verify_with_events(&pool, &lines).await;
+    assert!(report.violations.is_empty(), "{:?}", report.violations);
+    let client = report.client.unwrap();
+    assert_eq!(client.uncertain_pairs, 0);
+    assert_eq!(client.users_confirmed, 1);
 }
