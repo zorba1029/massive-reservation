@@ -1,0 +1,13 @@
+# 여러 단지가 같은 시각에 여는 모양. 단지마다 phase1_base와 같다(계정 3,500개, 50반, 750석).
+seed = 42
+complexes = 12                  # 여러 단지가 같은 시각에 여는 모양
+users_per_complex = 3500        # 실제 사례: 3,500세대 [가정: 세대당 계정 1개]
+courses_per_complex = 40
+classes_per_complex = 50        # 현실 모양: 50반 × 15명 = 750석
+instructors_per_complex = 20
+class_capacity = 15
+max_per_user = 3
+target_month = "2026-12"
+open_at = "2026-11-24T00:00:00Z"
+close_at = "2026-11-30T14:59:59Z"
+password = "test-password"

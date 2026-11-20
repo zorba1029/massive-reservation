@@ -1,6 +1,6 @@
 // 부하 발생기의 자체 검사. HTTP 요청 없이 난수, 인기 쏠림 분포, 도착 모델을 확인한다.
 // 실패하면 setup()이 예외를 던져 0이 아닌 코드로 끝난다. 실행: make loadtest-selftest
-import { arrivalDelayMs } from '../lib/arrival.js';
+import { arrivalDelayMs, loginAtMs, vusFor } from '../lib/arrival.js';
 import { pickDistinct, rng, userRng, zipfSampler } from '../lib/random.js';
 
 export const options = { vus: 1, iterations: 1 };
@@ -62,6 +62,22 @@ export function runSelfTest() {
   const ratio = firstSecond / n;
   assert(ratio > 0.69 && ratio < 0.71, `첫 1초 도착 비율이 0.7이 아니다: ${ratio}`);
   assert(maxDelay < 11000, `도착 지연이 11초를 넘는다: ${maxDelay}`);
+
+  // 일정한 속도로 요청을 내는 흐름의 가상 사용자 수: 요청 하나가 시간 제한까지 걸려도 모자라지 않게.
+  assert(vusFor(300, 10000) === 3300, `vusFor(300, 10000) = ${vusFor(300, 10000)}`);
+  assert(vusFor(50, 10000) === 550, `vusFor(50, 10000) = ${vusFor(50, 10000)}`);
+  assert(vusFor(1, 100) === 1, `vusFor(1, 100) = ${vusFor(1, 100)}`);
+
+  // 로그인 시점: 구간 안에 있고, 같은 사용자는 같은 시점이며, 사용자마다 흩어져 있다.
+  const windowMs = 20000;
+  const seen = new Set();
+  for (let i = 0; i < 1000; i++) {
+    const at = loginAtMs(42, i, windowMs);
+    assert(at >= 0 && at < windowMs, `로그인 시점이 구간 밖이다: ${at}`);
+    assert(at === loginAtMs(42, i, windowMs), '같은 사용자의 로그인 시점이 다르다');
+    seen.add(Math.floor(at / 1000));
+  }
+  assert(seen.size === 20, `로그인 시점이 구간에 고르게 퍼지지 않았다: ${seen.size}초에만 있다`);
 }
 
 export function setup() {

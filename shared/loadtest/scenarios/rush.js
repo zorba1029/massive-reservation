@@ -1,8 +1,11 @@
-// 오픈 폭주 시나리오. 세 흐름(평소 트래픽, 조회, 예약)을 함께 돌린다.
+// 오픈 폭주 시나리오. 세 흐름(평소 트래픽, 조회, 예약)을 함께 돌린다. 모든 phase가 같이 쓴다.
 //
-// 순서: 로그인(setup) → 오픈 시각을 "지금 + OPEN_IN_SEC"로 설정 → 오픈 전에는 조회와 평소 트래픽만 →
+// 시간 순서: 준비(setup) → 로그인 구간(예약할 사용자가 나눠서 로그인) → 조용한 구간(조회와 평소 트래픽만) →
 // 오픈과 함께 예약 폭주 → 일부 취소 → 빈자리 다시 잡기.
 // 사용자가 받은 예약·취소 응답은 모두 기록으로 남기고(lib/client.js의 record), 검증 도구가 DB와 대조한다.
+//
+// 여러 단지: COMPLEXES=<n>이면 접속자(USERS, 합계)를 단지에 고르게 나눈다.
+// RUSH_COMPLEXES=<m>이면 앞의 m개 단지만 예약 폭주를 내고, 나머지 단지는 조회와 평소 트래픽만 낸다.
 //
 // 부하 모델의 비율은 모두 [가정]이다(phase1/notes/PLAN.md 3장). 운영 기록을 받으면 바꾼다.
 // 같은 SEED면 같은 사용자가 같은 반을 같은 시각에 시도한다.
@@ -10,7 +13,7 @@ import exec from 'k6/execution';
 import http from 'k6/http';
 import { sleep } from 'k6';
 import { Counter, Rate, Trend } from 'k6/metrics';
-import { arrivalDelayMs, loginName, serverOffsetMs } from '../lib/arrival.js';
+import { arrivalDelayMs, loginAtMs, loginName, serverOffsetMs, vusFor } from '../lib/arrival.js';
 import { api, codeOf, isUncertain, record, recordMeta } from '../lib/client.js';
 import { pickDistinct, userRng, zipfSampler } from '../lib/random.js';
 import { runSelfTest } from './selftest.js';
@@ -25,13 +28,16 @@ function on(name) {
 
 const BASE_URL = __ENV.BASE_URL || 'http://api:8080';
 const PASSWORD = __ENV.PASSWORD || 'test-password';
+const COMPLEXES = num('COMPLEXES', 1);
 const CONFIG = {
-  users: num('USERS', 1500), // 동시 접속자
-  complexes: num('COMPLEXES', 1),
+  users: num('USERS', 1500), // 동시 접속자 (모든 단지의 합계)
+  complexes: COMPLEXES,
+  rush_complexes: num('RUSH_COMPLEXES', COMPLEXES), // 예약 폭주를 내는 단지 수(앞에서부터)
   users_per_complex: num('USERS_PER_COMPLEX', 3500), // 가상 데이터의 단지당 계정 수
   seed: num('SEED', 42),
-  open_in_sec: num('OPEN_IN_SEC', 30), // 부하 시작부터 오픈까지
-  bg_rps: num('BG_RPS', 50), // 평소 트래픽
+  login_window_sec: num('LOGIN_WINDOW_SEC', 20), // 예약할 사용자가 나눠서 로그인하는 구간
+  open_in_sec: num('OPEN_IN_SEC', 30), // 로그인 구간이 끝난 뒤 오픈까지(조회와 평소 트래픽만 있다)
+  bg_rps: num('BG_RPS', 50), // 평소 트래픽 (모든 단지의 합계)
   browse_interval_sec: num('BROWSE_INTERVAL_SEC', 5), // 접속자 한 명의 잔여석 조회 간격
   wishes: num('WISHES', 3), // 희망 반 수
   zipf: num('ZIPF', 1.0), // 인기 쏠림 지수
@@ -41,16 +47,21 @@ const CONFIG = {
   cancel_after_sec: num('CANCEL_AFTER_SEC', 30), // 오픈 이 시간 뒤에 취소가 일어난다
   cancel_ratio: num('CANCEL_RATIO', 0.05), // 확정자 중 취소하는 비율
   regrab_sec: num('REGRAB_SEC', 15), // 취소 뒤 빈자리를 노리는 시간
-  request_timeout_ms: num('REQUEST_TIMEOUT_MS', 10000),
+  request_timeout_ms: num('REQUEST_TIMEOUT_MS', 10000), // 예약·취소·로그인의 시간 제한
+  quick_timeout_ms: num('QUICK_TIMEOUT_MS', 3000), // 조회와 평소 트래픽의 시간 제한
   browse: on('BROWSE'),
   reserve: on('RESERVE'),
   background: on('BACKGROUND'),
 };
 
-// 평소 트래픽을 보내는 계정 수. 예약 참여자와 겹치지 않는 계정을 쓴다.
-const BG_USERS = 50;
-// 한 번에 묶어 보내는 로그인 수.
+// 단지마다 평소 트래픽과 조회에 쓰는 계정 수. 예약 참여자와 겹치지 않는 계정을 쓴다.
+// 준비 단계의 결과(토큰)는 모든 가상 사용자가 한 벌씩 갖는다. 규모가 커져도 메모리가 늘지 않도록 적게 둔다.
+const BG_USERS_PER_COMPLEX = 5;
+const BROWSE_USERS_PER_COMPLEX = 10;
+// 한 번에 묶어 보내는 로그인 수(준비 단계).
 const LOGIN_BATCH = 50;
+// 오픈 이만큼 전까지 로그인을 끝내지 못한 사용자가 있으면 그 실행은 무효다.
+const LOGIN_DEADLINE_BEFORE_OPEN_MS = 5000;
 // 도착 모델의 가장 늦은 도착(11초)과 그 뒤 여유.
 const ARRIVAL_WINDOW_SEC = 11;
 const TAIL_SEC = 5;
@@ -70,14 +81,9 @@ const AFTER_OPEN_SEC = Math.max(
   ARRIVAL_WINDOW_SEC + TAIL_SEC,
   CONFIG.cancel_after_sec + CONFIG.regrab_sec + TAIL_SEC,
 );
-const TOTAL_SEC = CONFIG.open_in_sec + AFTER_OPEN_SEC;
+const BEFORE_OPEN_SEC = CONFIG.login_window_sec + CONFIG.open_in_sec;
+const TOTAL_SEC = BEFORE_OPEN_SEC + AFTER_OPEN_SEC;
 const BROWSE_RPS = Math.max(1, Math.ceil(CONFIG.users / CONFIG.browse_interval_sec));
-
-// 일정한 속도로 요청을 내는 흐름이 미리 만들어 두는 가상 사용자 수. 실행 중에 새로 만들면
-// 그동안 보내야 할 요청이 누락된다(1,500명 사전 측정에서 조회 99건이 누락됐다). 1초 치 요청을
-// 동시에 처리할 만큼 미리 만들어 둔다.
-const BG_PREALLOCATED = Math.min(400, Math.max(20, CONFIG.bg_rps));
-const BROWSE_PREALLOCATED = Math.min(1000, Math.max(50, BROWSE_RPS));
 
 const sendLag = new Trend('send_lag_ms');
 const timeToFinal = new Trend('time_to_final_ms');
@@ -86,36 +92,32 @@ const waitToFinal = new Trend('wait_to_final_ms');
 const waitToConfirm = new Trend('wait_to_confirm_ms');
 const waitToGiveUp = new Trend('wait_to_give_up_ms');
 const loginMs = new Trend('login_ms');
+const loginFailed = new Counter('login_failed');
 const userConfirmed = new Rate('user_confirmed');
 const reserveCode = new Counter('reserve_code');
 const cancelCode = new Counter('cancel_code');
 
-const client = api(BASE_URL, CONFIG.request_timeout_ms);
+const client = api(BASE_URL, CONFIG.request_timeout_ms, CONFIG.quick_timeout_ms);
+
+// 일정한 속도로 요청을 내는 흐름. 가상 사용자를 실행 중에 새로 만들면 그동안 보내야 할 요청이
+// 누락되므로, 요청이 시간 제한까지 걸려도 모자라지 않는 수를 처음부터 만들어 둔다.
+function steady(execName, rate) {
+  const vus = vusFor(rate, CONFIG.quick_timeout_ms);
+  return {
+    executor: 'constant-arrival-rate',
+    exec: execName,
+    rate,
+    timeUnit: '1s',
+    duration: `${TOTAL_SEC}s`,
+    preAllocatedVUs: vus,
+    maxVUs: vus,
+  };
+}
 
 function scenarios() {
   const result = {};
-  if (CONFIG.background) {
-    result.background = {
-      executor: 'constant-arrival-rate',
-      exec: 'background',
-      rate: CONFIG.bg_rps,
-      timeUnit: '1s',
-      duration: `${TOTAL_SEC}s`,
-      preAllocatedVUs: BG_PREALLOCATED,
-      maxVUs: 400,
-    };
-  }
-  if (CONFIG.browse) {
-    result.browse = {
-      executor: 'constant-arrival-rate',
-      exec: 'browse',
-      rate: BROWSE_RPS,
-      timeUnit: '1s',
-      duration: `${TOTAL_SEC}s`,
-      preAllocatedVUs: BROWSE_PREALLOCATED,
-      maxVUs: 1000,
-    };
-  }
+  if (CONFIG.background) result.background = steady('background', CONFIG.bg_rps);
+  if (CONFIG.browse) result.browse = steady('browse', BROWSE_RPS);
   if (CONFIG.reserve) {
     result.reserve = {
       executor: 'per-vu-iterations',
@@ -134,16 +136,22 @@ function thresholds() {
   const result = {
     send_lag_ms: ['p(99)<200'],
     dropped_iterations: ['count==0'],
+    login_failed: ['count==0'],
   };
-  for (const traffic of ['background', 'browse', 'reserve', 'setup']) {
+  for (const traffic of ['background', 'browse', 'reserve', 'login', 'setup']) {
     result[`http_req_duration{traffic:${traffic}}`] = ['max>=0'];
     result[`http_reqs{traffic:${traffic}}`] = ['count>=0'];
     result[`http_req_failed{traffic:${traffic}}`] = ['rate>=0'];
   }
-  for (const period of ['pre', 'rush', 'post']) {
+  for (const period of ['login', 'pre', 'rush', 'post']) {
     result[`http_req_duration{traffic:background,period:${period}}`] = ['max>=0'];
     result[`http_req_failed{traffic:background,period:${period}}`] = ['rate>=0'];
     result[`http_req_duration{traffic:browse,period:${period}}`] = ['max>=0'];
+    // 폭주하는 단지(hot:yes)와 그렇지 않은 단지(hot:no)를 나눠 본다(불변 조건 4).
+    for (const hot of ['yes', 'no']) {
+      result[`http_req_duration{traffic:background,period:${period},hot:${hot}}`] = ['max>=0'];
+      result[`http_req_failed{traffic:background,period:${period},hot:${hot}}`] = ['rate>=0'];
+    }
   }
   for (const code of [
     'CONFIRMED', 'SOLD_OUT', 'DUPLICATE', 'LIMIT_EXCEEDED', 'TIME_CONFLICT', 'NOT_OPEN', 'CLOSED',
@@ -165,12 +173,20 @@ function fail(message) {
   throw new Error(`rush: ${message}`);
 }
 
-// 참여자 index(0부터)가 쓰는 계정. 단지의 1번 계정은 관리자이므로 2번부터 쓴다.
+// 단지의 계정 번호. 1번은 관리자, 그 뒤가 예약 참여자, 그 뒤가 평소 트래픽용, 조회용이다.
+const PARTICIPANTS_PER_COMPLEX = Math.ceil(CONFIG.users / CONFIG.rush_complexes);
 function participant(index) {
-  const complexId = (index % CONFIG.complexes) + 1;
-  return { complexId, login: loginName(complexId, Math.floor(index / CONFIG.complexes) + 2) };
+  const complexId = (index % CONFIG.rush_complexes) + 1;
+  return { complexId, login: loginName(complexId, Math.floor(index / CONFIG.rush_complexes) + 2) };
+}
+function bgAccount(complexId, i) {
+  return { complexId, login: loginName(complexId, PARTICIPANTS_PER_COMPLEX + 2 + i) };
+}
+function browseAccount(complexId, i) {
+  return { complexId, login: loginName(complexId, PARTICIPANTS_PER_COMPLEX + 2 + BG_USERS_PER_COMPLEX + i) };
 }
 
+// 준비 단계의 로그인. 하나라도 실패하면 시작하지 않는다.
 function loginAll(accounts) {
   const sessions = [];
   const failures = [];
@@ -179,17 +195,14 @@ function loginAll(accounts) {
     const responses = http.batch(chunk.map((a) => client.loginRequest(a.login, PASSWORD)));
     for (let i = 0; i < chunk.length; i++) {
       const res = responses[i];
-      loginMs.add(res.timings.duration);
       if (res.status !== 200) {
         failures.push(`${chunk[i].login}: HTTP ${res.status}`);
-        sessions.push(null);
       } else {
         sessions.push({ token: res.json('token'), id: res.json('user_id'), c: chunk[i].complexId });
       }
     }
   }
   if (failures.length > 0) {
-    // 일부만 로그인된 채로 돌리면 부하가 조용히 줄어든다. 시작하지 않는다.
     fail(`로그인 실패 ${failures.length}건 (예: ${failures.slice(0, 3).join(', ')}). 가상 데이터와 USERS_PER_COMPLEX를 확인한다`);
   }
   return sessions;
@@ -197,18 +210,19 @@ function loginAll(accounts) {
 
 export function setup() {
   runSelfTest();
-  const perComplex = Math.ceil(CONFIG.users / CONFIG.complexes);
-  // 관리자 1 + 참여자 + 평소 트래픽 계정(1번 단지)이 계정 수 안에 들어와야 한다.
-  const needed = 1 + perComplex + BG_USERS;
+  if (CONFIG.rush_complexes < 1 || CONFIG.rush_complexes > CONFIG.complexes) {
+    fail(`RUSH_COMPLEXES(${CONFIG.rush_complexes})는 1 이상 COMPLEXES(${CONFIG.complexes}) 이하여야 한다`);
+  }
+  // 관리자 1 + 참여자 + 평소 트래픽 계정 + 조회 계정이 계정 수 안에 들어와야 한다.
+  const needed = 1 + PARTICIPANTS_PER_COMPLEX + BG_USERS_PER_COMPLEX + BROWSE_USERS_PER_COMPLEX;
   if (needed > CONFIG.users_per_complex) {
-    fail(`단지당 계정이 ${needed}개 필요한데 USERS_PER_COMPLEX는 ${CONFIG.users_per_complex}개다. USERS, COMPLEXES, USERS_PER_COMPLEX를 확인한다`);
+    fail(`단지당 계정이 ${needed}개 필요한데 USERS_PER_COMPLEX는 ${CONFIG.users_per_complex}개다. USERS, COMPLEXES, RUSH_COMPLEXES, USERS_PER_COMPLEX를 확인한다`);
   }
   const offsetMs = serverOffsetMs(BASE_URL);
+  const complexIds = Array.from({ length: CONFIG.complexes }, (_, i) => i + 1);
 
   // 단지별 관리자, 회차, 반 목록.
-  const admins = loginAll(
-    Array.from({ length: CONFIG.complexes }, (_, i) => ({ complexId: i + 1, login: loginName(i + 1, 1) })),
-  );
+  const admins = loginAll(complexIds.map((c) => ({ complexId: c, login: loginName(c, 1) })));
   const complexes = {};
   for (const admin of admins) {
     const round = client.currentRound(admin.token);
@@ -222,13 +236,20 @@ export function setup() {
     complexes[admin.c] = { roundId, classIds };
   }
 
-  const users = loginAll(Array.from({ length: CONFIG.users }, (_, i) => participant(i)));
-  const bg = loginAll(
-    Array.from({ length: BG_USERS }, (_, i) => ({ complexId: 1, login: loginName(1, perComplex + 2 + i) })),
-  );
+  // 평소 트래픽과 조회에 쓸 계정만 여기서 로그인한다. 예약할 사용자는 로그인 구간에 각자 로그인한다.
+  const bgAccounts = [];
+  const browseAccounts = [];
+  for (const c of complexIds) {
+    for (let i = 0; i < BG_USERS_PER_COMPLEX; i++) bgAccounts.push(bgAccount(c, i));
+    for (let i = 0; i < BROWSE_USERS_PER_COMPLEX; i++) browseAccounts.push(browseAccount(c, i));
+  }
+  const bg = loginAll(bgAccounts);
+  const browse = loginAll(browseAccounts);
 
-  // 오픈 시각은 서버 시계 기준이다. 로그인이 끝난 지금부터 센다.
-  const openAtMs = Math.round(Date.now() + offsetMs + CONFIG.open_in_sec * 1000);
+  // 시각은 모두 서버 시계 기준이다. 준비가 끝난 지금부터 센다.
+  const startMs = Math.round(Date.now() + offsetMs);
+  const loginEndMs = startMs + CONFIG.login_window_sec * 1000;
+  const openAtMs = loginEndMs + CONFIG.open_in_sec * 1000;
   for (const admin of admins) {
     const res = client.setSchedule(admin.token, complexes[admin.c].roundId, openAtMs, openAtMs + 3600 * 1000);
     if (res.status !== 200) fail(`단지 ${admin.c}의 오픈 시각을 설정할 수 없다: HTTP ${res.status}`);
@@ -238,14 +259,16 @@ export function setup() {
   const runId = `r${Date.now().toString(36)}`;
   recordMeta({
     run_id: runId,
+    start_ms: startMs,
+    login_end_ms: loginEndMs,
     open_at_ms: openAtMs,
-    setup_done_ms: Math.round(Date.now() + offsetMs),
     clock_offset_ms: Math.round(offsetMs),
     total_sec: TOTAL_SEC,
     browse_rps: BROWSE_RPS,
+    participants_per_complex: PARTICIPANTS_PER_COMPLEX,
     config: CONFIG,
   });
-  return { offsetMs, openAtMs, runId, complexes, users, bg };
+  return { offsetMs, startMs, loginEndMs, openAtMs, runId, complexes, bg, browse };
 }
 
 function serverNow(data) {
@@ -258,42 +281,68 @@ function sleepUntil(data, serverMs) {
 }
 
 function periodOf(data) {
-  const sinceOpen = serverNow(data) - data.openAtMs;
-  if (sinceOpen < 0) return 'pre';
-  return sinceOpen < RUSH_WINDOW_MS ? 'rush' : 'post';
+  const now = serverNow(data);
+  if (now < data.loginEndMs) return 'login';
+  if (now < data.openAtMs) return 'pre';
+  return now - data.openAtMs < RUSH_WINDOW_MS ? 'rush' : 'post';
+}
+
+// 요청에 붙일 태그: 시간 구간과, 그 단지가 예약 폭주를 내는 단지인지.
+function tagsFor(data, complexId) {
+  return { period: periodOf(data), hot: complexId <= CONFIG.rush_complexes ? 'yes' : 'no' };
 }
 
 // 평소 트래픽: 예약과 무관한 요청. 폭주가 이 요청들에 번지는지를 본다.
 export function background(data) {
   const i = exec.scenario.iterationInTest;
   const user = data.bg[i % data.bg.length];
-  const period = periodOf(data);
+  const tags = tagsFor(data, user.c);
   const pick = (i * 7919) % 100;
   if (pick < BG_NOTICES) {
-    client.notices(user.token, period);
+    client.notices(user.token, tags);
   } else if (pick < BG_ME) {
-    client.me(user.token, period);
+    client.me(user.token, tags);
   } else {
-    client.visit(user.token, period);
+    client.visit(user.token, tags);
   }
 }
 
-// 조회: 접속자들이 잔여석을 주기적으로 새로 고친다.
+// 조회: 접속자들이 잔여석을 주기적으로 새로 고친다. 조회용 계정의 토큰을 돌려 쓴다
+// (서버가 하는 일은 누가 조회하든 같다 [가정]).
 export function browse(data) {
   const i = exec.scenario.iterationInTest;
-  const user = data.users[i % data.users.length];
+  const user = data.browse[i % data.browse.length];
   const roundId = data.complexes[user.c].roundId;
-  const period = periodOf(data);
+  const tags = tagsFor(data, user.c);
   if ((i * 7919) % 100 < BROWSE_AVAILABILITY) {
-    client.availability(user.token, roundId, 'browse', period);
+    client.availability(user.token, roundId, 'browse', tags);
   } else {
-    client.classes(user.token, roundId, 'browse', period);
+    client.classes(user.token, roundId, 'browse', tags);
   }
+}
+
+// 이 가상 사용자의 계정으로 로그인한다. 로그인 구간 안의 정해진 시점에 한다.
+// 실패하거나 오픈 직전까지 끝내지 못하면 전체 실행을 멈춘다(부하가 조용히 줄어든 채로 재지 않는다).
+function loginSelf(data, index) {
+  const who = participant(index);
+  sleepUntil(data, data.startMs + loginAtMs(CONFIG.seed, index, CONFIG.login_window_sec * 1000));
+  const res = client.login(who.login, PASSWORD, { period: 'login' });
+  loginMs.add(res.timings.duration);
+  if (res.status !== 200) {
+    loginFailed.add(1);
+    exec.test.abort(`rush: 로그인 실패 (${who.login}: HTTP ${res.status}). 가상 데이터와 USERS_PER_COMPLEX를 확인한다`);
+    return null;
+  }
+  if (serverNow(data) > data.openAtMs - LOGIN_DEADLINE_BEFORE_OPEN_MS) {
+    loginFailed.add(1);
+    exec.test.abort(`rush: 로그인이 오픈 ${LOGIN_DEADLINE_BEFORE_OPEN_MS / 1000}초 전까지 끝나지 않았다 (${who.login}). LOGIN_WINDOW_SEC나 OPEN_IN_SEC를 늘린다`);
+    return null;
+  }
+  return { token: res.json('token'), id: res.json('user_id'), c: who.complexId };
 }
 
 // 한 사용자의 예약 흐름에서 쓰는 상태.
-function newSession(data, index) {
-  const user = data.users[index];
+function newSession(data, index, user) {
   return {
     data,
     index,
@@ -397,8 +446,10 @@ function cancel(session) {
 export function reserve(data) {
   // VU 번호(__VU)는 모든 흐름이 함께 쓰므로 계정 번호로 쓸 수 없다. 이 흐름 안의 순번을 쓴다.
   const index = exec.scenario.iterationInTest; // 0 .. USERS-1
-  const session = newSession(data, index);
-  const classIds = data.complexes[session.user.c].classIds;
+  const user = loginSelf(data, index);
+  if (!user) return;
+  const session = newSession(data, index, user);
+  const classIds = data.complexes[user.c].classIds;
   const sampler = zipfSampler(classIds.length, CONFIG.zipf);
   const wishes = pickDistinct(
     sampler,
@@ -435,7 +486,7 @@ export function reserve(data) {
   const endMs = cancelAtMs + CONFIG.regrab_sec * 1000;
   let tried = false;
   while (!tried && serverNow(data) < endMs) {
-    const res = client.availability(session.user.token, session.roundId, 'browse', 'post');
+    const res = client.availability(user.token, session.roundId, 'browse', { period: 'post', hot: 'yes' });
     if (res.status === 200) {
       const remaining = {};
       for (const c of res.json('classes')) remaining[c.class_id] = c.remaining;
@@ -459,17 +510,19 @@ export function handleSummary(data) {
   const failed = Object.keys(data.metrics)
     .filter((name) => data.metrics[name].thresholds)
     .filter((name) => Object.values(data.metrics[name].thresholds).some((t) => !t.ok));
+  // 준비 단계(setup)에서 멈추면 요청이 하나도 없어 기준을 모두 통과한 것처럼 보인다.
+  if (!data.setup_data) failed.unshift('준비 단계에서 멈춤');
   const text = [
     '',
-    `규모: 접속자 ${CONFIG.users}, 단지 ${CONFIG.complexes}, 평소 ${CONFIG.bg_rps}/s, 조회 ${BROWSE_RPS}/s, 초깃값 ${CONFIG.seed}`,
-    `확정을 얻은 사용자 비율: ${value(data, 'user_confirmed', 'rate')}`,
+    `규모: 접속자 ${CONFIG.users}, 단지 ${CONFIG.complexes}(폭주 ${CONFIG.rush_complexes}), 평소 ${CONFIG.bg_rps}/s, 조회 ${BROWSE_RPS}/s, 초깃값 ${CONFIG.seed}`,
+    `확정을 얻은 사용자 비율(취소 전): ${value(data, 'user_confirmed', 'rate')}`,
     `오픈부터 최종 결과까지(ms): p50 ${value(data, 'time_to_final_ms', 'med')}, p99 ${value(data, 'time_to_final_ms', 'p(99)')}`,
     `첫 요청부터 최종 결과까지(ms): p50 ${value(data, 'wait_to_final_ms', 'med')}, p99 ${value(data, 'wait_to_final_ms', 'p(99)')}`,
     `자리를 잡은 사용자의 대기(ms): 최소 ${value(data, 'wait_to_confirm_ms', 'min')}, 평균 ${value(data, 'wait_to_confirm_ms', 'avg')}, 최대 ${value(data, 'wait_to_confirm_ms', 'max')}`,
     `예약 응답(ms): p50 ${value(data, 'http_req_duration{traffic:reserve}', 'med')}, p99 ${value(data, 'http_req_duration{traffic:reserve}', 'p(99)')}`,
     `조회 응답(ms): p99 ${value(data, 'http_req_duration{traffic:browse}', 'p(99)')}`,
     `평소 트래픽 p99(ms): 오픈 전 ${value(data, 'http_req_duration{traffic:background,period:pre}', 'p(99)')}, 폭주 ${value(data, 'http_req_duration{traffic:background,period:rush}', 'p(99)')}`,
-    `전송 지연 p99(ms): ${value(data, 'send_lag_ms', 'p(99)')}, 로그인 p99(ms): ${value(data, 'login_ms', 'p(99)')}`,
+    `전송 지연 p99(ms): ${value(data, 'send_lag_ms', 'p(99)')}, 로그인 p99(ms): ${value(data, 'login_ms', 'p(99)')}, 가상 사용자 최대: ${value(data, 'vus_max', 'max')}`,
     failed.length === 0 ? '실행 유효성: 통과' : `실행 유효성 실패: ${failed.join(', ')}`,
     '',
   ].join('\n');

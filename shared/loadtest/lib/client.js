@@ -61,17 +61,21 @@ export function recordMeta(meta) {
   console.log(JSON.stringify({ meta }));
 }
 
-export function api(baseUrl, timeoutMs) {
+// timeoutMs: 예약·취소 요청의 시간 제한. quickTimeoutMs: 조회와 평소 트래픽의 시간 제한.
+// 조회와 평소 트래픽은 일정한 속도로 계속 나가므로, 시간 제한이 길면 그만큼 많은 가상 사용자가 필요하다.
+export function api(baseUrl, timeoutMs, quickTimeoutMs) {
   const timeout = `${timeoutMs}ms`;
+  const quickTimeout = `${quickTimeoutMs || timeoutMs}ms`;
 
+  // extra.tags: 요청에 붙일 태그(구간 period, 폭주하는 단지인지 hot 등).
   function opts(kind, token, extra) {
     const headers = { 'X-Traffic-Kind': kind };
     if (token) headers.Authorization = `Bearer ${token}`;
-    const tags = { traffic: kind };
-    if (extra && extra.period) tags.period = extra.period;
+    const tags = Object.assign({ traffic: kind }, (extra && extra.tags) || {});
     if (extra && extra.idemKey) headers['Idempotency-Key'] = extra.idemKey;
     if (extra && extra.json) Object.assign(headers, JSON_HEADER);
-    return { headers, tags, timeout };
+    const quick = kind === 'background' || kind === 'browse';
+    return { headers, tags, timeout: quick ? quickTimeout : timeout };
   }
 
   return {
@@ -84,6 +88,14 @@ export function api(baseUrl, timeoutMs) {
         params: { headers: JSON_HEADER, tags: { traffic: 'setup' }, timeout: '120s' },
       };
     },
+    // 가상 사용자가 자기 계정으로 로그인한다. 부하 구분은 login이다(서버 지표에서는 other로 묶인다).
+    login(login, password, tags) {
+      return http.post(`${baseUrl}/api/v1/auth/login`, JSON.stringify({ login, password }), {
+        headers: JSON_HEADER,
+        tags: Object.assign({ traffic: 'login' }, tags || {}),
+        timeout,
+      });
+    },
     currentRound(token) {
       return http.get(`${baseUrl}/api/v1/rounds/current`, opts('setup', token));
     },
@@ -94,11 +106,11 @@ export function api(baseUrl, timeoutMs) {
         opts('setup', token, { json: true }),
       );
     },
-    classes(token, roundId, kind, period) {
-      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/classes`, opts(kind, token, { period }));
+    classes(token, roundId, kind, tags) {
+      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/classes`, opts(kind, token, { tags }));
     },
-    availability(token, roundId, kind, period) {
-      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/availability`, opts(kind, token, { period }));
+    availability(token, roundId, kind, tags) {
+      return http.get(`${baseUrl}/api/v1/rounds/${roundId}/availability`, opts(kind, token, { tags }));
     },
     reserveUrl(roundId, classId) {
       return `${baseUrl}/api/v1/rounds/${roundId}/classes/${classId}/reservations`;
@@ -112,14 +124,14 @@ export function api(baseUrl, timeoutMs) {
     cancel(token, reservationId, idemKey) {
       return http.del(`${baseUrl}/api/v1/reservations/${reservationId}`, null, opts('reserve', token, { idemKey }));
     },
-    notices(token, period) {
-      return http.get(`${baseUrl}/api/v1/bg/notices`, opts('background', token, { period }));
+    notices(token, tags) {
+      return http.get(`${baseUrl}/api/v1/bg/notices`, opts('background', token, { tags }));
     },
-    me(token, period) {
-      return http.get(`${baseUrl}/api/v1/bg/me`, opts('background', token, { period }));
+    me(token, tags) {
+      return http.get(`${baseUrl}/api/v1/bg/me`, opts('background', token, { tags }));
     },
-    visit(token, period) {
-      return http.post(`${baseUrl}/api/v1/bg/visits`, null, opts('background', token, { period }));
+    visit(token, tags) {
+      return http.post(`${baseUrl}/api/v1/bg/visits`, null, opts('background', token, { tags }));
     },
   };
 }

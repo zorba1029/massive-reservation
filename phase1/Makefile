@@ -118,7 +118,7 @@ sqlx-prepare: migrate ## sqlx 오프라인 데이터 갱신 (쿼리를 바꾼 �
 # 부하 시나리오에 넘기는 설정. 값이 없으면 시나리오의 기본값을 쓴다.
 LOADTEST_ENV := USERS COMPLEXES USERS_PER_COMPLEX SEED OPEN_IN_SEC BG_RPS BROWSE_INTERVAL_SEC \
 	WISHES ZIPF DOUBLE_CLICK_RATIO SLOW_MS SLOW_RETRY_RATIO CANCEL_AFTER_SEC CANCEL_RATIO REGRAB_SEC \
-	REQUEST_TIMEOUT_MS BROWSE RESERVE BACKGROUND
+	REQUEST_TIMEOUT_MS QUICK_TIMEOUT_MS LOGIN_WINDOW_SEC RUSH_COMPLEXES BROWSE RESERVE BACKGROUND
 # 오픈 폭주 시나리오는 사용자가 받은 응답을 한 줄씩 out/events.jsonl에 남긴다(검증 도구가 읽는다).
 K6_ARGS := $(if $(filter rush.js,$(SCENARIO_JS)),--log-format raw --console-output /loadtest/out/events.jsonl)
 
@@ -163,14 +163,19 @@ VERIFY_EVENTS := $(if $(filter off,$(RESERVE)),,--events $(IN_CONTAINER)/out/eve
 
 measure: ## 측정 한 번 (가상 데이터를 지우고 다시 만든다). 예: make measure NAME=l1-1500-1 USERS=1500
 	@test -n "$(NAME)" || { echo "NAME=<측정 이름>이 필요하다 (예: make measure NAME=l1-1500-1)"; exit 1; }
-	@rm -f out/summary.json out/events.jsonl out/verify.json out/server.json; \
+	@rm -f out/summary.json out/events.jsonl out/verify.json out/server.json out/loadgen-stats.txt; \
 	trap '$(MAKE) --no-print-directory api-stop' EXIT; \
 	status=0; \
 	$(MAKE) --no-print-directory api-stop; \
 	$(MAKE) --no-print-directory seed SEED_ARGS=--reset || status=1; \
 	[ $$status -ne 0 ] || $(MAKE) --no-print-directory api || status=1; \
 	start=$$(date +%s); \
+	( while :; do ids=$$(docker ps -q --filter label=com.docker.compose.project=massive-reservation-$(PHASE) \
+			--filter label=com.docker.compose.service=k6); \
+		[ -z "$$ids" ] || docker stats --no-stream --format '{{.MemUsage}}' $$ids >> out/loadgen-stats.txt 2>/dev/null; \
+		sleep 2; done ) & stats_pid=$$!; \
 	[ $$status -ne 0 ] || $(MAKE) --no-print-directory loadtest SCENARIO_JS=rush.js || status=1; \
+	kill $$stats_pid 2>/dev/null || true; \
 	sleep 3; end=$$(date +%s); \
 	[ ! -s out/summary.json ] || $(MAKE) --no-print-directory verify \
 		VERIFY_ARGS="$(VERIFY_EVENTS) --out $(IN_CONTAINER)/out/verify.json" || status=1; \
@@ -180,7 +185,7 @@ measure: ## 측정 한 번 (가상 데이터를 지우고 다시 만든다). 예
 	$(DC) run --rm $(TTY) $(foreach v,$(MEASURE_ENV),-e $(v)) \
 		-w /workspace dev shared/scripts/measure-report.sh $(PHASE) $(NAME) || status=1; \
 	mkdir -p out/runs/$(NAME); \
-	for f in summary.json events.jsonl verify.json server.json; do [ ! -s out/$$f ] || cp out/$$f out/runs/$(NAME)/$$f; done; \
+	for f in summary.json events.jsonl verify.json server.json loadgen-stats.txt; do [ ! -s out/$$f ] || cp out/$$f out/runs/$(NAME)/$$f; done; \
 	exit $$status
 
 summary: ## 여러 측정의 중앙값 표. 예: make summary NAMES="l1-1500-1 l1-1500-2 l1-1500-3" OUT=l1-1500

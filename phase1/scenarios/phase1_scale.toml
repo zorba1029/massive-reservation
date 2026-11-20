@@ -1,0 +1,13 @@
+# 한 단지에 접속자가 몰리는 극한을 재기 위한 가상 데이터. 좌석은 phase1_base와 같다(750석).
+seed = 42
+complexes = 1
+users_per_complex = 12000       # 한 단지에 몰리는 극한을 재기 위한 계정 수
+courses_per_complex = 40
+classes_per_complex = 50        # 현실 모양: 50반 × 15명 = 750석
+instructors_per_complex = 20
+class_capacity = 15
+max_per_user = 3
+target_month = "2026-12"
+open_at = "2026-11-24T00:00:00Z"
+close_at = "2026-11-30T14:59:59Z"
+password = "test-password"
