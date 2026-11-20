@@ -2,7 +2,7 @@
 # 부하 테스트 결과 보고서를 만든다. dev 컨테이너 안에서 실행한다.
 # 사용법: report.sh <phase> <name>
 # 입력: <phase>/out/summary.json(k6), <phase>/out/verify.json(정합성 검증), <phase>의 시나리오 설정 파일
-# 출력: <phase>/docs/reports/<name>.md
+# 출력: <phase>/notes/reports/<name>.md
 set -euo pipefail
 
 phase="${1:?phase가 필요하다 (예: phase1)}"
@@ -11,7 +11,7 @@ root="/workspace/$phase"
 summary="$root/out/summary.json"
 verify="$root/out/verify.json"
 scenario="$root/${SCENARIO:-scenarios/phase1_base.toml}"
-out_dir="$root/docs/reports"
+out_dir="$root/notes/reports"
 out="$out_dir/$name.md"
 
 if [ ! -s "$scenario" ]; then
@@ -130,5 +130,5 @@ fi
   fi
 } > "$out"
 
-echo "보고서: $phase/docs/reports/$name.md ($verdict)"
+echo "보고서: $phase/notes/reports/$name.md ($verdict)"
 [ "$verdict" = "통과" ]

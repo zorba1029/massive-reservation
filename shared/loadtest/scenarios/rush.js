@@ -4,7 +4,7 @@
 // 오픈과 함께 예약 폭주 → 일부 취소 → 빈자리 다시 잡기.
 // 사용자가 받은 예약·취소 응답은 모두 기록으로 남기고(lib/client.js의 record), 검증 도구가 DB와 대조한다.
 //
-// 부하 모델의 비율은 모두 [가정]이다(phase1/docs/PLAN.md 3장). 운영 기록을 받으면 바꾼다.
+// 부하 모델의 비율은 모두 [가정]이다(phase1/notes/PLAN.md 3장). 운영 기록을 받으면 바꾼다.
 // 같은 SEED면 같은 사용자가 같은 반을 같은 시각에 시도한다.
 import exec from 'k6/execution';
 import http from 'k6/http';

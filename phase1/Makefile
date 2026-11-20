@@ -135,7 +135,7 @@ loadtest-selftest: ## 부하 발생기의 자체 검사 (난수, 인기 쏠림, 
 verify: up ## 정합성 검증 (위반이 있으면 종료 코드 2)
 	$(DEV) cargo run --release -q -p verifier -- $(VERIFY_ARGS)
 
-report: ## 마지막 부하 테스트와 검증 결과로 보고서 작성 (docs/reports/<이름>.md)
+report: ## 마지막 부하 테스트와 검증 결과로 보고서 작성 (notes/reports/<이름>.md)
 	GIT_COMMIT="$$(git rev-parse --short HEAD)" \
 	K6_VERSION="$$($(DC) run --rm -T k6 version 2>/dev/null | head -1)" \
 	$(DC) run --rm $(TTY) -e GIT_COMMIT -e K6_VERSION -e PHASE -e SCENARIO -e USERS -e BG_RPS -e LOADGEN_PLACEMENT \

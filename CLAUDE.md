@@ -10,8 +10,8 @@
 
 - **현재 단계: phase 1 Part C(부하 시나리오 완성과 첫 측정) 완료, Part D(현재 시스템을 닮은 기준선 L0) 시작 전.**
 - 지금 되는 것: 로그인, 강좌 목록과 잔여석, 예약·취소, 내 예약, 평소 기능, 관리 기능, 화면. 판정은 MySQL 트랜잭션(구성 L1)이다. 문지기(Redis), 동시 처리 상한, 조회 캐시, 연결 풀 분리는 아직 없다.
-- 측정: `make measure` 한 명령으로 가상 데이터 → 부하(오픈 폭주 시나리오) → 정합성 검증 → 서버 지표 → 보고서가 나온다. L1의 1,500명 첫 측정 결과는 [phase1/docs/reports/l1-1500.md](phase1/docs/reports/l1-1500.md)에 있다.
-- phase 1의 남은 부분(D~G)은 [phase1/docs/PLAN.md](phase1/docs/PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
+- 측정: `make measure` 한 명령으로 가상 데이터 → 부하(오픈 폭주 시나리오) → 정합성 검증 → 서버 지표 → 보고서가 나온다. L1의 1,500명 첫 측정 결과는 [phase1/notes/reports/l1-1500.md](phase1/notes/reports/l1-1500.md)에 있다.
+- phase 1의 남은 부분(D~G)은 [phase1/notes/PLAN.md](phase1/notes/PLAN.md) 9장에 있다. 각 부분을 시작할 때 작업 단위 계획을 따로 쓴다.
 - 단계가 바뀌면 이 항목과 아래 "명령" 절을 갱신한다.
 
 ## 작업 방식: 진행 전에 사용자의 확인을 받는다
@@ -51,7 +51,7 @@ massive-reservation/
     ├── infra/               Prometheus, Grafana 설정
     ├── scenarios/           가상 데이터 설정
     ├── scripts/             이 phase의 확인 스크립트(e2e)
-    ├── docs/                이 phase의 계획(PLAN.md, plans/)과 보고서(reports/)
+    ├── notes/                이 phase의 계획(PLAN.md, plans/)과 보고서(reports/)
     ├── data/mysql/          DB 데이터 (git에 넣지 않는다)
     └── out/                 부하 테스트·검증 산출물 (git에 넣지 않는다)
 ```
@@ -69,12 +69,12 @@ massive-reservation/
 | 문서 | 내용 |
 |---|---|
 | [PLAN.md](PLAN.md) | 전체 지도: 배경, 목표, 불변 조건, 구조, 세 단계의 개요 |
-| [phase1/docs/PLAN.md](phase1/docs/PLAN.md) | phase 1: 장애 재현과 구조 개선 (단지 1개, 1,500 → 5천 명) |
-| [phase1/docs/plans/part-a-foundation.md](phase1/docs/plans/part-a-foundation.md) | phase 1 Part A(기반)의 작업 단위 계획 (완료) |
-| [phase1/docs/plans/part-b-features.md](phase1/docs/plans/part-b-features.md) | phase 1 Part B(예약 기능과 L1)의 작업 단위 계획 (완료) |
-| [phase1/docs/plans/part-c-loadtest.md](phase1/docs/plans/part-c-loadtest.md) | phase 1 Part C(부하 시나리오 완성과 첫 측정)의 작업 단위 계획 (완료) |
-| `phase1/docs/reports/` | phase 1의 측정 보고서와 화면 확인 기록. L1 1,500명 첫 측정의 관찰은 `l1-1500.md` |
-| [docs/plans/phase2-PLAN.md](docs/plans/phase2-PLAN.md) | phase 2: 여러 단지 동시, 수만 명 (초안. phase 2를 시작하면 `phase2/docs/PLAN.md`로 옮긴다) |
+| [phase1/notes/PLAN.md](phase1/notes/PLAN.md) | phase 1: 장애 재현과 구조 개선 (단지 1개, 1,500 → 5천 명) |
+| [phase1/notes/plans/part-a-foundation.md](phase1/notes/plans/part-a-foundation.md) | phase 1 Part A(기반)의 작업 단위 계획 (완료) |
+| [phase1/notes/plans/part-b-features.md](phase1/notes/plans/part-b-features.md) | phase 1 Part B(예약 기능과 L1)의 작업 단위 계획 (완료) |
+| [phase1/notes/plans/part-c-loadtest.md](phase1/notes/plans/part-c-loadtest.md) | phase 1 Part C(부하 시나리오 완성과 첫 측정)의 작업 단위 계획 (완료) |
+| `phase1/notes/reports/` | phase 1의 측정 보고서와 화면 확인 기록. L1 1,500명 첫 측정의 관찰은 `l1-1500.md` |
+| [docs/plans/phase2-PLAN.md](docs/plans/phase2-PLAN.md) | phase 2: 여러 단지 동시, 수만 명 (초안. phase 2를 시작하면 `phase2/notes/PLAN.md`로 옮긴다) |
 | [docs/plans/phase3-PLAN.md](docs/plans/phase3-PLAN.md) | phase 3: 300만 가입자 플랫폼 준비 (초안) |
 | [docs/archive/PLAN-rev1.md](docs/archive/PLAN-rev1.md) | 이전 설계. Redis 판정 방식(방식 A)의 상세 설계로만 쓴다 |
 | [discuss.md](discuss.md) | 외부 검토 논의 |
@@ -117,7 +117,7 @@ Part A·B의 작업 단위 계획은 작성 당시의 경로(`backend/phase1/…
 - **기본 구조는 문지기 구조다** (§5, §6): MySQL이 판정하고, 그 앞에서 Redis 입장 토큰과 동시 처리 상한으로 거른다. Redis 판정 방식(방식 A)은 phase 2의 비교 실험용(`phase2/backend/rust-axum-redis-judge/`)이며, 요청 없이 기본 경로에 넣지 않는다.
 - **DB가 진실이고 토큰은 근사값이다** (§6.2): Redis의 값으로 예약을 확정하지 않는다. 토큰이 틀려도 불변 조건이 깨지지 않아야 한다. 토큰은 주기적으로 DB 기준으로 다시 맞춘다.
 - **판정은 원자적으로** (§6.1): 멱등 키 확인, 오픈 여부, 정원·중복·상한·시간 겹침 확인, 기록은 하나의 MySQL 트랜잭션이다. 좌석은 조건부 갱신(`reserved < capacity`)의 영향 행 수로 판정한다. "읽고 → 판단하고 → 쓰는" 코드를 애플리케이션에서 나누어 작성하지 않는다.
-- **잠금 순서** (phase1/docs/plans/part-b-features.md): 모든 판정 트랜잭션은 `classes` → `reservations` → `user_round_quota` → `user_slots` → `reservation_events` 순서로 잠근다. 없는 행을 잠금 읽기(`FOR UPDATE`)로 먼저 찾지 않는다(색인의 빈 구간이 잠겨 다른 반의 요청과 교착한다). 먼저 넣어 보고 중복이면 읽는다.
+- **잠금 순서** (phase1/notes/plans/part-b-features.md): 모든 판정 트랜잭션은 `classes` → `reservations` → `user_round_quota` → `user_slots` → `reservation_events` 순서로 잠근다. 없는 행을 잠금 읽기(`FOR UPDATE`)로 먼저 찾지 않는다(색인의 빈 구간이 잠겨 다른 반의 요청과 교착한다). 먼저 넣어 보고 중복이면 읽는다.
 - **멱등 키** : 같은 키의 재요청은, 그 키의 이벤트가 예약의 현재 상태(`reservations.last_event_id`)일 때만 이전 결과를 돌려준다. 아니면 `IDEMPOTENCY_KEY_REUSED`. 클라이언트는 작업마다 새 키를 만들고, 같은 작업을 다시 보낼 때만 같은 키를 쓴다. 판정에 들어간 뒤 거절할 때는 같은 키의 확정이 먼저 커밋됐는지 다시 확인한다.
 - **판정 코드를 고치면** 동시 실행 테스트를 반복해서 돌린다: `make shell`에서 `cargo test -p api --test judge_concurrency -- --test-threads=1`을 20회.
 - **시간 초과는 "실패"가 아니라 "모름"이다** (§6.1): 결과를 확인하지 못한 요청의 토큰은 돌려주지 않고 `UNKNOWN`을 응답한다. 업무상 거절일 때만 토큰을 돌려준다. 취소는 커밋된 뒤에 토큰을 돌려준다.
@@ -137,11 +137,11 @@ Part A·B의 작업 단위 계획은 작성 당시의 경로(`backend/phase1/…
 
 ## 실험 규칙
 
-- **한 번에 하나만 바꾼다** (phase1/docs/PLAN.md 5장): phase 1의 구성 L0~L5는 설정으로 켜고 끌 수 있게 만들어, 같은 부하로 구성 간 비교가 가능해야 한다.
+- **한 번에 하나만 바꾼다** (phase1/notes/PLAN.md 5장): phase 1의 구성 L0~L5는 설정으로 켜고 끌 수 있게 만들어, 같은 부하로 구성 간 비교가 가능해야 한다.
 - **현재 시스템을 닮은 기준선(L0)을 유지한다**: 일부러 나쁘게 만든 경로이므로 "고치지" 않는다. 운영에서 확인되지 않은 항목은 `[가정]`으로 표시한다.
 - **부하 테스트는 세 흐름을 함께 돌린다** (§4): 평소 트래픽, 조회 폭주, 예약 폭주. 예약만 돌린 결과로 결론을 내지 않는다.
 - **사실과 가정을 구분한다**: 운영에서 확인한 값은 `[사실]`, 추정은 `[가정]`. 운영 기록을 받으면 가정을 교체한다(§12).
-- 현재 phase에 속하지 않는 기술을 미리 넣지 않는다. 다음 phase로 넘어가려면 그 phase 상세 계획의 통과 기준을 채우고 `phaseN/docs/reports/`에 보고서를 남긴다.
+- 현재 phase에 속하지 않는 기술을 미리 넣지 않는다. 다음 phase로 넘어가려면 그 phase 상세 계획의 통과 기준을 채우고 `phaseN/notes/reports/`에 보고서를 남긴다.
 
 ## 코드 규칙
 
@@ -177,7 +177,7 @@ Part A·B의 작업 단위 계획은 작성 당시의 경로(`backend/phase1/…
 | `make loadtest` | 부하 테스트만. 예약 API가 떠 있어야 한다. 예: `make loadtest SCENARIO_JS=rush.js USERS=200`. 초기화하지 않은 DB에서 다시 돌리면 검증이 이전 실행의 예약을 위반으로 본다 |
 | `make loadtest-selftest` | 부하 발생기의 자체 검사(난수, 인기 쏠림, 도착 모델). API가 없어도 된다 |
 | `make verify` | 정합성 검증. 응답 기록과 대조하려면 `VERIFY_ARGS="--events <파일>"`. 도구의 종료 코드는 위반 2, 오류 1이지만 make를 거치면 둘 다 2가 된다 |
-| `make report` | 마지막 부하 테스트와 검증 결과로 `<phase>/docs/reports/<이름>.md` 작성 |
+| `make report` | 마지막 부하 테스트와 검증 결과로 `<phase>/notes/reports/<이름>.md` 작성 |
 | `make measure` | 측정 한 번: 가상 데이터를 **지우고 다시 만든 뒤** API → 부하 → 검증 → 서버 지표 → 보고서. 예: `make measure NAME=l1-1500-1`. 설정은 `USERS`, `SEED`, `BROWSE=off`, `RESERVE=off`, `DATA=volume` 등. 무효이거나 정합성이 깨지면 0이 아닌 코드로 끝난다 |
 | `make summary` | 여러 측정의 중앙값·최소·최대 표. 예: `make summary NAMES="l1-1500-1 l1-1500-2 l1-1500-3" OUT=l1-1500-base` |
 | `make smoke` | 한 번에: 스키마 → 가상 데이터 → API → 부하 테스트 → 검증 → 보고서 |

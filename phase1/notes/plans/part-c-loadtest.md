@@ -8,7 +8,7 @@
 
 **Tech Stack:** k6(JavaScript), Rust(verifier, api), sqlx, Prometheus HTTP API, bash + jq, Docker Compose, GNU Make.
 
-**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) 4장(부하 모델), 8장(공통 통과 기준), 9장(테스트와 측정). [phase1/docs/PLAN.md](../PLAN.md) 3장(규모와 부하), 7장(측정), 9장의 "C 부하 시나리오 완성", 12장(넘긴 항목). 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
+**Spec:** [PLAN.md](../../../PLAN.md)(개정 2) 4장(부하 모델), 8장(공통 통과 기준), 9장(테스트와 측정). [phase1/notes/PLAN.md](../PLAN.md) 3장(규모와 부하), 7장(측정), 9장의 "C 부하 시나리오 완성", 12장(넘긴 항목). 작업 지침은 [CLAUDE.md](../../../CLAUDE.md).
 
 ## 확인을 받는 지점 (CLAUDE.md "작업 방식")
 
@@ -28,7 +28,7 @@
 - 전부 Docker 안에서 실행한다. 호스트에는 Docker, make, git만 필요하다.
 - 부하 시나리오와 보고서 스크립트는 `shared/`에 둔다. 모든 phase가 같은 잣대로 재기 위해서다. phase 1의 API에만 맞는 가정을 넣을 때는 주석으로 표시한다.
 - 부하 테스트는 세 흐름을 함께 돌린다(평소 트래픽, 조회, 예약). 흐름을 끄는 것은 비교 실험용 설정으로만 한다.
-- 부하 모델의 모든 비율은 설정값이고 `[가정]`이다. 기본값은 [phase1/docs/PLAN.md](../PLAN.md) 3장의 표와 같다.
+- 부하 모델의 모든 비율은 설정값이고 `[가정]`이다. 기본값은 [phase1/notes/PLAN.md](../PLAN.md) 3장의 표와 같다.
 - 예약의 첫 요청은 서버의 응답 속도와 무관하게 정해진 시각에 보낸다. 예정 시각과 실제 전송 시각의 차이를 기록하고, 차이가 크면 그 실행은 **무효**다.
 - 같은 초깃값(`SEED`)이면 같은 사용자가 같은 반을 같은 시각에 시도한다.
 - 클라이언트는 작업마다 새 멱등 키를 쓰고, 같은 작업을 다시 보낼 때만 같은 키를 쓴다.
@@ -75,7 +75,7 @@ phase1/
 │   ├── verifier/src/events.rs   # 응답 기록 읽기와 접기
 │   ├── verifier/src/checks.rs   # (수정) 기록 대조 검사, 일관된 시점
 │   └── verifier/src/main.rs     # (수정) --events, 종료 코드
-└── docs/reports/            # l1-1500 보고서와 요약
+└── notes/reports/            # l1-1500 보고서와 요약
 ```
 
 ---
@@ -196,7 +196,7 @@ phase1/
 **Interfaces:**
 - Consumes: Task 1의 `random.js`, 기존 `arrival.js`, phase 1의 API(로그인, 회차, 반 목록, 잔여석, 예약, 취소, 평소 기능, 관리 기능).
 - Produces:
-  - 환경 변수(모두 `[가정]`, 기본값은 phase1/docs/PLAN.md 3장):
+  - 환경 변수(모두 `[가정]`, 기본값은 phase1/notes/PLAN.md 3장):
 
     | 변수 | 기본값 | 뜻 |
     |---|---|---|
@@ -270,7 +270,7 @@ phase1/
     4. `rush.js`를 돌린다.
     5. 정합성 검증(`--events`, `--out`).
     6. 서버 지표를 읽는다(`server-metrics.sh`).
-    7. 보고서를 쓴다(`docs/reports/<이름>.md`)와 수치 파일(`out/runs/<이름>.json`).
+    7. 보고서를 쓴다(`notes/reports/<이름>.md`)와 수치 파일(`out/runs/<이름>.json`).
     8. API를 내린다. 어느 단계가 실패해도 보고서는 쓰고, 0이 아닌 코드로 끝난다.
     - make를 거치면 검증 도구의 종료 코드 1(오류)과 2(위반)를 구별할 수 없다. 그래서 `measure`는 종료 코드가 아니라 `verify.json`의 유무와 내용으로 "검증하지 못함"과 "위반 있음"을 구별해 보고서에 적는다.
   - `server-metrics.sh <시작 시각 초> <끝 시각 초>` → `out/server.json`. Prometheus(`http://prometheus:9090`)에 다음을 묻는다. 값을 읽지 못하면 `null`로 둔다.
@@ -297,19 +297,19 @@ phase1/
     8. 정합성: 확정 수, 검사별 위반, 클라이언트 요약.
     9. 관찰: 사람이 적는 칸(비워 둔다).
   - "유효"의 조건: 전송 지연 p99 < 200ms, 누락 0건, 로그인 전원 성공, 세 산출물이 모두 있다.
-  - `make summary NAMES="a b c" OUT=<이름>` — `out/runs/*.json`을 읽어 지표별 중앙값·최솟값·최댓값 표를 `docs/reports/<이름>.md`에 쓴다. 무효이거나 정합성이 깨진 실행은 표에서 빼고 따로 적는다.
+  - `make summary NAMES="a b c" OUT=<이름>` — `out/runs/*.json`을 읽어 지표별 중앙값·최솟값·최댓값 표를 `notes/reports/<이름>.md`에 쓴다. 무효이거나 정합성이 깨진 실행은 표에서 빼고 따로 적는다.
 
 - [ ] **Step 1: 실패 경로부터 확인할 준비.** `report.sh`가 산출물이 없을 때 "무효(…없음)"를 쓰는 기존 동작을 새 구성에서도 유지한다. 테스트용으로 `out/`에 일부 파일만 두고 `report.sh`를 실행하는 방법을 정한다(스크립트의 입력 폴더를 환경 변수 `RUN_DIR`로 받을 수 있게 한다).
 - [ ] **Step 2: 스크립트 작성.** `report.sh`, `server-metrics.sh`, `summary.sh`, Make 대상 `measure`, `summary`.
 - [ ] **Step 3: 무효 판정 확인.** 준비한 가짜 산출물로: (가) `send_lag_ms` p99가 500인 `summary.json` → 보고서 첫 줄 "무효(부하 발생기가 밀림)", 종료 코드 0 아님. (나) `events.jsonl` 없음 → "무효(응답 기록 없음)". (다) `verify.json`에 위반 1건 → "정합성 위반 1건", 성능 표에 "무효" 표시.
-- [ ] **Step 4: 작은 규모로 끝까지 (사용자 확인 후 — 가상 데이터를 다시 만든다).** Run: `make measure NAME=trial USERS=100 SCENARIO=scenarios/phase1_dev.toml OPEN_IN_SEC=10 CANCEL_AFTER_SEC=15 REGRAB_SEC=10` — Expected: 종료 코드 0, `docs/reports/trial.md`의 첫 줄이 "유효, 정합성 통과", 서버 표의 값이 `null`이 아니다, `out/runs/trial.json` 생성. 확인 후 `trial` 보고서는 지운다(사용자 확인).
+- [ ] **Step 4: 작은 규모로 끝까지 (사용자 확인 후 — 가상 데이터를 다시 만든다).** Run: `make measure NAME=trial USERS=100 SCENARIO=scenarios/phase1_dev.toml OPEN_IN_SEC=10 CANCEL_AFTER_SEC=15 REGRAB_SEC=10` — Expected: 종료 코드 0, `notes/reports/trial.md`의 첫 줄이 "유효, 정합성 통과", 서버 표의 값이 `null`이 아니다, `out/runs/trial.json` 생성. 확인 후 `trial` 보고서는 지운다(사용자 확인).
 - [ ] **Step 5: 요약 확인.** 같은 설정으로 `trial-1`, `trial-2`를 만들고 `make summary NAMES="trial-1 trial-2" OUT=trial-summary` — Expected: 두 실행의 값과 중앙값이 표에 있다. 확인 후 지운다(사용자 확인).
 - [ ] **Step 6: 커밋 (사용자 확인 후)** — `feat: 한 명령 측정과 보고서(사용자·서버 지표, 유효성)`
 
 ### Task 6: 첫 측정 — L1, 1,500명
 
 **Files:**
-- Create: `phase1/docker-compose.volume.yml`, `phase1/docs/reports/l1-1500-*.md`, `phase1/docs/reports/l1-1500.md`(요약과 관찰)
+- Create: `phase1/docker-compose.volume.yml`, `phase1/notes/reports/l1-1500-*.md`, `phase1/notes/reports/l1-1500.md`(요약과 관찰)
 - Modify: `phase1/Makefile`
 
 **Interfaces:**
@@ -342,10 +342,10 @@ phase1/
 ### Task 7: 마무리
 
 **Files:**
-- Modify: `CLAUDE.md`, `phase1/docs/PLAN.md`, `phase1/docs/plans/part-c-loadtest.md`(실행 중 바뀐 결정 기록)
+- Modify: `CLAUDE.md`, `phase1/notes/PLAN.md`, `phase1/notes/plans/part-c-loadtest.md`(실행 중 바뀐 결정 기록)
 
 - [ ] **Step 1: CLAUDE.md 갱신.** "현재 상태"를 `phase 1 Part C 완료, Part D 시작 전`으로. "명령" 표에 `make measure`, `make summary`, `make loadtest-selftest`를 추가하고, `make measure`가 가상 데이터를 지운다는 점을 "작업 방식"의 표에 넣는다.
-- [ ] **Step 2: phase1/docs/PLAN.md 12장 정리.** 이번에 처리한 항목을 지운다: 검증 도구의 일관된 시점, 요청 ID 대조, 사용법 오류의 종료 코드, 이미지 버전 고정, 난수 초깃값, 조회 경로의 연결 대기 지표, 메서드 라벨, DB 저장 위치의 영향, 멱등 키 재확인 비용. 새로 넘기는 항목이 있으면 추가한다.
+- [ ] **Step 2: phase1/notes/PLAN.md 12장 정리.** 이번에 처리한 항목을 지운다: 검증 도구의 일관된 시점, 요청 ID 대조, 사용법 오류의 종료 코드, 이미지 버전 고정, 난수 초깃값, 조회 경로의 연결 대기 지표, 메서드 라벨, DB 저장 위치의 영향, 멱등 키 재확인 비용. 새로 넘기는 항목이 있으면 추가한다.
 - [ ] **Step 3: 전체 확인.** Run: `make lint && make test && make web-lint && make web-test && make loadtest-selftest` — Expected: 모두 통과.
 - [ ] **Step 4: 커밋 (사용자 확인 후)** — `docs: phase 1 Part C 마무리`
 
@@ -356,7 +356,7 @@ phase1/
 - `make measure NAME=… USERS=1500` 한 명령으로 가상 데이터 → 부하 → 정합성 검증 → 서버 지표 → 보고서가 나온다.
 - 부하가 실제 로그인·조회·예약·취소 요청이고, 세 흐름이 함께 돈다.
 - 검증 도구가 응답 기록을 DB와 양방향으로 대조한다.
-- L1, 1,500명의 유효한 측정 3회와 비교 측정, 관찰이 `phase1/docs/reports/`에 있다.
+- L1, 1,500명의 유효한 측정 3회와 비교 측정, 관찰이 `phase1/notes/reports/`에 있다.
 
 ## 이 계획에 없는 것
 
@@ -385,4 +385,4 @@ Part C를 끝냈다. 결과는 [reports/l1-1500.md](../reports/l1-1500.md)에 �
 | 이미 적용된 마이그레이션 | 손대지 않는다 | `0001_init.sql`의 주석 한 줄을 고치고 DB를 초기화했다 | 단계 이름을 phase로 맞추기 위해서다(사용자 확인) |
 | 측정 횟수 | 12번 | 12번을 두 묶음 | 첫 묶음 뒤 보고서의 오류 두 가지를 고치고 다시 쟀다. 보고서는 둘째 묶음의 것이다 |
 
-넘긴 항목은 [phase1/docs/PLAN.md](../PLAN.md) 12장에 있다.
+넘긴 항목은 [phase1/notes/PLAN.md](../PLAN.md) 12장에 있다.

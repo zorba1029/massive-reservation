@@ -1,6 +1,6 @@
 # Step 2 상세 계획 — 여러 단지 동시, 수만 명
 
-전체 지도: [PLAN.md](../../PLAN.md) · 앞 단계: [phase1-PLAN.md](../../phase1/docs/PLAN.md) · 상태: 초안 · 작성 2026-11-18
+전체 지도: [PLAN.md](../../PLAN.md) · 앞 단계: [phase1-PLAN.md](../../phase1/notes/PLAN.md) · 상태: 초안 · 작성 2026-11-18
 
 `[phase 1 결과로 확정]` 표시가 붙은 항목은 phase 1의 측정 결과를 보고 수치나 방식을 정한다. 이 문서는 phase 2를 시작할 때 한 번 개정한다.
 
@@ -134,7 +134,7 @@ phase 1의 폴더를 `phase2/`로 통째로 복사해 시작한다(DB 데이터�
 ## 9. 산출물
 
 - 코드: `phase2/`, `phase2/backend/rust-axum-redis-judge/`, 다중 단지 부하 시나리오, 사전 증설 스크립트
-- 보고서 (`phase2/docs/reports/`):
+- 보고서 (`phase2/notes/reports/`):
   - 규모별 결과와 한계 지점
   - 단지 격리와 평소 서비스 보호 결과
   - 문지기 구조와 방식 A의 비교, 결론

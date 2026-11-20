@@ -3,7 +3,7 @@
 # 사용법: measure-report.sh <phase> <name>
 # 입력 (RUN_DIR, 기본 <phase>/out): summary.json(k6), events.jsonl(응답 기록과 실행 정보),
 #       verify.json(정합성 검증), server.json(서버 지표)
-# 출력: <phase>/docs/reports/<name>.md 와 <RUN_DIR>/runs/<name>.json(수치. make summary가 읽는다)
+# 출력: <phase>/notes/reports/<name>.md 와 <RUN_DIR>/runs/<name>.json(수치. make summary가 읽는다)
 #
 # 실패로 보는 것은 두 가지뿐이다: 무효인 실행(부하 발생기가 밀림, 기록 누락 등)과 정합성 위반.
 # 응답이 느린 것은 측정 결과이지 실패가 아니다.
@@ -13,7 +13,7 @@ phase="${1:?phase가 필요하다 (예: phase1)}"
 name="${2:?보고서 이름이 필요하다 (예: l1-1500-1)}"
 root="/workspace/$phase"
 run_dir="${RUN_DIR:-$root/out}"
-report_dir="${REPORT_DIR:-$root/docs/reports}"
+report_dir="${REPORT_DIR:-$root/notes/reports}"
 scenario="$root/${SCENARIO:-scenarios/phase1_base.toml}"
 out="$report_dir/$name.md"
 run_json="$run_dir/runs/$name.json"
@@ -283,5 +283,5 @@ jq -n \
 } > "$out"
 
 verdict=$(jq -r 'if .valid and .violations == 0 then "유효, 정합성 통과" else "실패: " + ((.invalid_reasons + (if .violations == null then [] elif .violations > 0 then ["정합성 위반 \(.violations)건"] else [] end)) | join(", ")) end' "$run_json")
-echo "보고서: $phase/docs/reports/$name.md ($verdict)"
+echo "보고서: $phase/notes/reports/$name.md ($verdict)"
 jq -e '.valid and .violations == 0' "$run_json" > /dev/null

@@ -338,7 +338,7 @@ scripts/e2e-reserve.sh                         # 로그인 → 예약 → 취소
 - [ ] **Step 2: 실패 확인.** Run: `make web-test` — Expected: FAIL.
 - [ ] **Step 3: 구현.**
 - [ ] **Step 4: 통과 확인.** Run: `make web-test && make web-lint` — Expected: 통과.
-- [ ] **Step 5: 브라우저 확인.** `make seed SEED_ARGS=--reset SCENARIO=scenarios/phase1_dev.toml`, `make api`, `make web` 뒤 브라우저에서: `c1_u2`로 로그인 → 목록에 반 50개와 잔여석 → 한 반 예약 → "예약되었습니다" → `/me`에 표시 → 취소 → 목록의 잔여석 복구. `c1_u1`로 `/admin` 접속 → 확정 수 표시, 오픈 시각을 미래로 바꾸면 목록에 카운트다운이 보이고 예약이 "아직 오픈 전"으로 거절된다. 각 화면의 화면 캡처를 `docs/reports/phase1/part-b-screens/`에 남긴다.
+- [ ] **Step 5: 브라우저 확인.** `make seed SEED_ARGS=--reset SCENARIO=scenarios/phase1_dev.toml`, `make api`, `make web` 뒤 브라우저에서: `c1_u2`로 로그인 → 목록에 반 50개와 잔여석 → 한 반 예약 → "예약되었습니다" → `/me`에 표시 → 취소 → 목록의 잔여석 복구. `c1_u1`로 `/admin` 접속 → 확정 수 표시, 오픈 시각을 미래로 바꾸면 목록에 카운트다운이 보이고 예약이 "아직 오픈 전"으로 거절된다. 각 화면의 화면 캡처를 `notes/reports/phase1/part-b-screens/`에 남긴다.
 - [ ] **Step 6: Commit** — `feat(web): 로그인, 강좌 목록·예약, 내 예약, 관리자 화면`
 
 ### Task 10: 전체 흐름 확인과 마무리

@@ -215,13 +215,13 @@ DB 최종 방어선:
 
 | phase | 질문 | 규모 | 상세 계획 |
 |---|---|---|---|
-| **1** | 1,500명에서 왜 무너졌는가? 어떤 개선이 얼마만큼 효과가 있는가? | 단지 1개, 1,500 → 5천 명 | [phase1/docs/PLAN.md](phase1/docs/PLAN.md) |
+| **1** | 1,500명에서 왜 무너졌는가? 어떤 개선이 얼마만큼 효과가 있는가? | 단지 1개, 1,500 → 5천 명 | [phase1/notes/PLAN.md](phase1/notes/PLAN.md) |
 | **2** | 문지기 구조가 여러 단지의 수만 명 동시 예약을 감당하는가? | 단지 7 → 30개 이상, 1만 → 5만 명 | [docs/plans/phase2-PLAN.md](docs/plans/phase2-PLAN.md) (초안) |
 | **3** | 300만 가입자 플랫폼에는 무엇이 더 필요한가? | 동시 10만 이상 | [docs/plans/phase3-PLAN.md](docs/plans/phase3-PLAN.md) (초안) |
 
-- phase마다 상세 계획과 보고서를 그 phase의 폴더에 둔다(`phaseN/docs/`). phase 2·3의 초안은 그 phase를 시작할 때 옮긴다.
+- phase마다 상세 계획과 보고서를 그 phase의 폴더에 둔다(`phaseN/notes/`). phase 2·3의 초안은 그 phase를 시작할 때 옮긴다.
 - phase 2와 3의 상세 계획은 지금 아는 만큼 쓰고, 앞 phase의 측정 결과로 확정할 부분을 `[phase N 결과로 확정]`으로 표시한다.
-- 각 phase는 "구현 → 부하 테스트 → 정합성 검증 → 보고서(`phaseN/docs/reports/`)"로 끝난다. 보고서에는 **운영 시스템 권고**를 넣는다.
+- 각 phase는 "구현 → 부하 테스트 → 정합성 검증 → 보고서(`phaseN/notes/reports/`)"로 끝난다. 보고서에는 **운영 시스템 권고**를 넣는다.
 
 ### 모든 phase 공통 통과 기준
 - 불변 조건 1~3 위반 0건 (검증 도구로 확인)
@@ -283,7 +283,7 @@ massive-reservation/
 │   ├── infra/                   #   Prometheus, Grafana 설정
 │   ├── scenarios/               #   가상 데이터 설정
 │   ├── scripts/                 #   이 phase의 확인 스크립트
-│   ├── docs/                    #   계획(PLAN.md, plans/)과 보고서(reports/)
+│   ├── notes/                    #   계획(PLAN.md, plans/)과 보고서(reports/)
 │   ├── data/mysql/              #   DB 데이터 (git에 넣지 않는다)
 │   └── out/                     #   부하 테스트·검증 산출물 (git에 넣지 않는다)
 ├── phase2/                       # phase1을 복사해 발전
